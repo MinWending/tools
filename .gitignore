@@ -1,0 +1,16 @@
+# motion_compare 本地录制与对比出图（运行脚本 / page_server 时自动创建）
+motion_compare/runs/
+motion_compare/history/
+
+# Python 编译与缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

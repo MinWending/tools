@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.5 代 / 2 代运动对比</title>
+  <style>
+    :root {
+      --ink: #1c1915;
+      --muted: #5e584f;
+      --line: #ddd6cb;
+      --paper: #f6f3ee;
+      --card: #fffdf9;
+      --gen15: #1f6b5a;
+      --gen2: #2a4f86;
+      --both: #3d3428;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 15px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    header, main { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+    header { padding: 28px 0 8px; }
+    h1 { margin: 0 0 6px; font-size: 28px; font-weight: 650; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    p.note { margin: 0; color: var(--muted); }
+    .hosts {
+      display: flex;
+      gap: 16px;
+      margin: 18px 0;
+      flex-wrap: wrap;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
+    input, select {
+      border: 1px solid var(--line);
+      background: white;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      color: var(--ink);
+      min-width: 180px;
+    }
+    #speed15, #speed2 { min-width: 80px; }
+    button.estop { background: #9b1c1c; flex: 0.6; }
+    .picker {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .picker .row { margin-top: 4px; width: 100%; }
+    .picker .row button { max-width: 220px; }
+    .amp-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      align-items: center;
+      margin: 8px 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .capture-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 16px;
+      margin: 8px 0 14px;
+    }
+    .capture-bar .amp-row {
+      flex: 1 1 280px;
+      margin: 0;
+    }
+    .capture-bar button.capture {
+      flex: 0 0 auto;
+      min-width: 148px;
+      padding: 12px 20px;
+      margin-left: auto;
+    }
+    .amp-row label.check {
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+      min-width: auto;
+      color: var(--ink);
+    }
+    .amp-row input[type="checkbox"] { min-width: auto; width: auto; }
+    .actions, .cards, .results { display: grid; gap: 12px; }
+    .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; display: none; }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      cursor: pointer;
+      color: white;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.capture { background: #8a5a22; }
+    button.plot { background: var(--both); }
+    button.g15 { background: var(--gen15); }
+    button.g2 { background: var(--gen2); }
+    button.both { background: var(--both); }
+    .log {
+      background: #221e1a;
+      color: #f3ecdf;
+      border-radius: 10px;
+      min-height: 120px;
+      max-height: 240px;
+      overflow: auto;
+      padding: 12px 14px;
+      white-space: pre-wrap;
+      font: 13px/1.45 Consolas, "Sarasa Mono SC", monospace;
+      margin-bottom: 22px;
+    }
+    .explain {
+      background: #fffdf9;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: var(--ink);
+      margin: 0 0 12px;
+    }
+    .explain p { margin: 0 0 6px; }
+    .swatch { display: inline-block; width: 28px; height: 0; border-top: 3px solid #1f6b5a; margin: 0 6px 0 0; vertical-align: middle; }
+    .swatch.dash { border-top-style: dashed; border-top-color: #2458a8; }
+    article {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    article h3 { margin: 0; font-size: 17px; }
+    .meta { color: var(--muted); font-size: 13px; }
+    .row { display: flex; gap: 8px; }
+    .row button { flex: 1; }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 1px 8px;
+      background: #efe8dc;
+      color: var(--ink);
+      margin-right: 6px;
+    }
+    .results { margin-top: 8px; }
+    .result {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .result pre {
+      margin: 8px 0 12px;
+      white-space: pre-wrap;
+      font: 13px/1.45 Consolas, monospace;
+    }
+    .charts { display: grid; gap: 10px; }
+    .charts.overview img { border-color: #8a9bb8; }
+    .charts img { width: 100%; background: white; border: 1px solid var(--line); border-radius: 8px; }
+    details.joint-detail { margin-top: 8px; }
+    details.joint-detail summary { cursor: pointer; color: var(--muted); }
+    .err { color: #8d2b2b; min-height: 1.2em; }
+    .banner-offline {
+      background: #fde8e8;
+      border: 1px solid #e0a0a0;
+      color: #6b1f1f;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 0 0 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>1.5 代 / 2 代运动对比</h1>
+    <div class="hosts">
+      <label>1.5 代<input id="host15" value="192.168.71.51"></label>
+      <label>2 代<input id="host2" value="192.168.0.161"></label>
+    </div>
+    <div class="capture-bar">
+      <div class="amp-row">
+        <span>采集轨迹幅度（可多选，同一起点生成多套路点）</span>
+        <label class="check"><input type="checkbox" class="capPreset" value="std" checked>标准 ×1</label>
+        <label class="check"><input type="checkbox" class="capPreset" value="lg" checked>大行程 ×1.4</label>
+        <label class="check"><input type="checkbox" class="capPreset" value="xl" checked>夸张 ×1.85</label>
+      </div>
+      <button class="capture" id="capFull">采集数据</button>
+    </div>
+    <p class="err" id="error"></p>
+    <div class="log" id="log">等待操作。</div>
+  </header>
+  <main>
+    <h2>下发参数</h2>
+    <div class="picker">
+      <label>运动模式
+        <select id="mode">
+          <option value="nrt">NRT</option>
+          <option value="rt">高频</option>
+          <option value="fc">力控</option>
+        </select>
+      </label>
+      <label>1.5 代速度 %
+        <input id="speed15" type="number" min="1" max="100" value="50">
+      </label>
+      <label>2 代速度 %
+        <input id="speed2" type="number" min="1" max="100" value="50">
+      </label>
+      <label>部位
+        <select id="arm">
+          <option value="right">右臂</option>
+          <option value="left">左臂</option>
+          <option value="dual">双臂</option>
+          <option value="full" selected>全身（双臂+躯干腰 1/2 轴）</option>
+        </select>
+      </label>
+      <label>轨迹幅度（下发用）
+        <select id="trajectory">
+          <option value="std">标准</option>
+          <option value="lg">大行程</option>
+          <option value="xl">夸张</option>
+        </select>
+      </label>
+      <p class="note" id="trajectoryHint" style="width:100%;margin:4px 0 0"></p>
+      <div class="row">
+        <button class="g15" id="run15">只跑 1.5 代</button>
+        <button class="g2" id="run2">只跑 2 代</button>
+        <button class="both" id="runBoth">两台一起</button>
+        <button class="estop" id="estopBoth" type="button">双机急停</button>
+      </div>
+    </div>
+    <p class="note" id="pickNote">点「采集数据」会写入双臂路点 + 躯干当前关节起点（三种幅度默认全采）。下发选「全身」即可双臂与腰 1/2 轴一起动。</p>
+    <h2>最新对比</h2>
+    <div class="explain">
+      <p>先看总览图：用时、按路径进度的转速、两代转速差。再展开「各关节详情」看每个关节的角度和转速。</p>
+      <p><span class="swatch"></span>实线 1.5 代。<span class="swatch dash"></span>虚线 2 代。文字里的数字越小通常表示更顺、更稳。</p>
+    </div>
+    <label>历史记录
+      <select id="history"><option value="">最新一条</option></select>
+    </label>
+    <div class="results" id="results"></div>
+  </main>
+  <script>
+    var busy = false;
+    var logCount = 0;
+    var imageStamp = 0;
+    var shownId = "";
+    var historyStamp = "";
+    var serverOk = true;
+
+    function apiDownMessage(err) {
+      if (location.protocol === "file:") {
+        return "不要用资源管理器直接打开 html 文件。请双击桌面「运动对比」，在浏览器里打开 http://127.0.0.1:8765/ 。";
+      }
+      var msg = err && err.message ? err.message : "";
+      if (!msg || msg === "Failed to fetch") {
+        return "本机测试页服务没在运行。请双击桌面「运动对比」；使用期间不要关闭「运动对比测试页」黑窗口。";
+      }
+      return msg;
+    }
+
+    function setButtonsDisabled(disabled) {
+      document.getElementById("capFull").disabled = disabled;
+      document.getElementById("run15").disabled = disabled;
+      document.getElementById("run2").disabled = disabled;
+      document.getElementById("runBoth").disabled = disabled;
+    }
+
+    function setServerOk(ok) {
+      serverOk = ok;
+      if (!ok) {
+        document.getElementById("error").textContent = apiDownMessage();
+      }
+      setButtonsDisabled(busy);
+    }
+
+    function hosts() {
+      return {
+        host15: document.getElementById("host15").value.trim(),
+        host2: document.getElementById("host2").value.trim()
+      };
+    }
+
+    function post(url, body) {
+      document.getElementById("error").textContent = "";
+      return fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+      }).then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok || !data.ok) {
+            throw new Error(data.error || "请求失败");
+          }
+          return data;
+        });
+      }).catch(function (error) {
+        if (!serverOk || error.message === "Failed to fetch") {
+          setServerOk(false);
+        }
+        document.getElementById("error").textContent = apiDownMessage(error);
+      });
+    }
+
+    function renderRecord(record) {
+      var root = document.getElementById("results");
+      root.innerHTML = "";
+      if (!record) {
+        root.innerHTML = "<p class='note'>还没有新的对比。选好场景跑完一次，结果会出现在这里。</p>";
+        return;
+      }
+      var block = document.createElement("section");
+      block.className = "result";
+      var title = document.createElement("h3");
+      title.textContent = (record.created || "") + "  " + (record.title || "");
+      var text = document.createElement("pre");
+      text.textContent = record.metrics || "";
+      var overview = document.createElement("div");
+      overview.className = "charts overview";
+      var detailWrap = document.createElement("details");
+      detailWrap.className = "joint-detail";
+      var summary = document.createElement("summary");
+      summary.textContent = "各关节详情（角度 / 转速）";
+      var detail = document.createElement("div");
+      detail.className = "charts";
+      (record.images || []).forEach(function (image) {
+        var img = document.createElement("img");
+        img.alt = (record.title || "") + " " + image.name;
+        img.src = image.url + "?t=" + imageStamp;
+        if (image.name.indexOf("overview_") === 0) {
+          overview.appendChild(img);
+        } else {
+          detail.appendChild(img);
+        }
+      });
+      block.appendChild(title);
+      block.appendChild(text);
+      if (overview.children.length) block.appendChild(overview);
+      if (detail.children.length) {
+        detailWrap.appendChild(summary);
+        detailWrap.appendChild(detail);
+        block.appendChild(detailWrap);
+      }
+      root.appendChild(block);
+    }
+
+    var lastCapturedPresets = { right: [], left: [], dual: [], full: [], single: [] };
+
+    function trajectoryPresetKey(armScope) {
+      if (armScope === "full" || armScope === "dual") return "dual";
+      if (armScope === "single") return "right";
+      return armScope;
+    }
+
+    function presetsForArm(armScope) {
+      var key = trajectoryPresetKey(armScope);
+      var list = (lastCapturedPresets && lastCapturedPresets[key]) || [];
+      if (!list.length && (armScope === "right" || armScope === "left")) {
+        list = (lastCapturedPresets && lastCapturedPresets.dual) || [];
+      }
+      return list;
+    }
+
+    function selectedCapturePresets() {
+      var picked = [];
+      document.querySelectorAll(".capPreset:checked").forEach(function (box) {
+        picked.push(box.value);
+      });
+      return picked.length ? picked : ["std"];
+    }
+
+    function trajectorySelectReady() {
+      var sel = document.getElementById("trajectory");
+      if (!sel.options.length || sel.disabled) return false;
+      return sel.options[0].textContent.indexOf("无采集") < 0;
+    }
+
+    function resolvedTrajectory() {
+      var sel = document.getElementById("trajectory");
+      if (!trajectorySelectReady()) {
+        return "std";
+      }
+      return sel.value;
+    }
+
+    function trajectoryHintText(capturedPresets, armScope) {
+      if (capturedPresets) {
+        lastCapturedPresets = Object.assign({}, lastCapturedPresets, capturedPresets);
+      }
+      var cur = presetsForArm(armScope);
+      var right = (capturedPresets && capturedPresets.right) || [];
+      var left = (capturedPresets && capturedPresets.left) || [];
+      var dual = (capturedPresets && capturedPresets.dual) || [];
+      function names(list) {
+        if (!list.length) return "无";
+        return list.map(function (item) { return item.label; }).join("、");
+      }
+      var extra = armScope === "full"
+        ? "全身路点来自双臂采集文件；下发时叠加腰 1/2 轴小幅摆动。"
+        : "";
+      return "当前部位可选：" + names(cur)
+        + "。右臂/左臂/双臂已采：" + names(right) + " / " + names(left) + " / " + names(dual)
+        + "。" + extra + " 下发只看本下拉框。";
+    }
+
+    function syncTrajectoryAfterCapture() {
+      var arm = document.getElementById("arm").value;
+      var list = presetsForArm(arm);
+      var picked = selectedCapturePresets();
+      var select = document.getElementById("trajectory");
+      var i;
+      for (i = 0; i < picked.length; i++) {
+        if (list.some(function (item) { return item.id === picked[i]; })) {
+          select.value = picked[i];
+          return;
+        }
+      }
+      if (list.length) select.value = list[0].id;
+    }
+
+    function renderTrajectorySelect(capturedPresets, armScope, keepUserSelection) {
+      var select = document.getElementById("trajectory");
+      var previous = select.value;
+      var list = presetsForArm(armScope);
+      if (!list.length && capturedPresets) {
+        list = (capturedPresets.dual) || [];
+      }
+      var hint = document.getElementById("trajectoryHint");
+      if (hint) hint.textContent = trajectoryHintText(capturedPresets, armScope);
+      select.innerHTML = "";
+      select.disabled = false;
+      if (!list.length) {
+        var empty = document.createElement("option");
+        empty.value = "std";
+        empty.textContent = "无采集 — 请按当前部位点采集";
+        select.appendChild(empty);
+        select.disabled = true;
+        return;
+      }
+      list.forEach(function (item) {
+        var option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.label + " (×" + item.scale + ")";
+        select.appendChild(option);
+      });
+      if (keepUserSelection && list.some(function (item) { return item.id === previous; })) {
+        select.value = previous;
+      } else if (list.some(function (item) { return item.id === previous; })) {
+        select.value = previous;
+      } else {
+        select.value = list[0].id;
+      }
+    }
+
+    function renderStaleServerBanner(data) {
+      if (!data || data.api_version >= 2) return;
+      document.getElementById("error").textContent =
+        "测试页服务版本较旧，请关闭 MotionCompare 黑窗口后重新运行「启动测试页.bat」，再 Ctrl+F5 刷新。";
+    }
+
+    function runSelected(target) {
+      var traj = resolvedTrajectory();
+      var arm = document.getElementById("arm").value;
+      var list = presetsForArm(arm);
+      if (!list.length) {
+        document.getElementById("error").textContent =
+          "还没有路点，请先点上方「采集数据」（1.5 代上电就位）。";
+        return;
+      }
+      if (!list.some(function (item) { return item.id === traj; })) {
+        document.getElementById("error").textContent =
+          "还没有「" + traj + "」幅度，请先采集或改选已有幅度。";
+        return;
+      }
+      var addr = hosts();
+      post("/api/run", {
+        mode: document.getElementById("mode").value,
+        speed15: Number(document.getElementById("speed15").value),
+        speed2: Number(document.getElementById("speed2").value),
+        arm: arm,
+        trajectory: traj,
+        target: target,
+        host15: addr.host15,
+        host2: addr.host2
+      }).then(refresh);
+    }
+
+    function renderHistory(items) {
+      var select = document.getElementById("history");
+      var stamp = JSON.stringify(items || []);
+      if (stamp === historyStamp) return;
+      historyStamp = stamp;
+      var current = select.value;
+      select.innerHTML = "";
+      var latest = document.createElement("option");
+      latest.value = "";
+      latest.textContent = items && items.length ? "最新一条" : "还没有记录";
+      select.appendChild(latest);
+      (items || []).forEach(function (item) {
+        var option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.created + "  " + item.title;
+        select.appendChild(option);
+      });
+      select.value = current && [].some.call(select.options, function (option) {
+        return option.value === current;
+      }) ? current : "";
+    }
+
+    function showRecord(id) {
+      var url = id ? ("/api/record?id=" + encodeURIComponent(id)) : "/api/record";
+      return fetch(url).then(function (response) { return response.json(); }).then(function (data) {
+        if (!data.ok) throw new Error(data.error || "读不到记录");
+        shownId = id || (data.record && data.record.id) || "";
+        renderRecord(data.record);
+      }).catch(function (error) {
+        document.getElementById("error").textContent = error.message;
+      });
+    }
+
+    function renderJob(job) {
+      var wasBusy = busy;
+      busy = !!(job && job.running);
+      setButtonsDisabled(busy);
+      var lines = (job && job.lines) || [];
+      var log = document.getElementById("log");
+      var atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+      log.textContent = lines.length ? lines.join("\n") : "等待操作。";
+      if (lines.length !== logCount && atEnd) log.scrollTop = log.scrollHeight;
+      logCount = lines.length;
+      if (wasBusy && !busy) {
+        imageStamp = Date.now();
+        document.getElementById("history").value = "";
+        shownId = "";
+        historyStamp = "";
+        if (job && job.name && job.name.indexOf("采集") >= 0) {
+          fetch("/api/waypoints").then(function (r) { return r.json(); }).then(function (wp) {
+            applyWaypointState(wp, false);
+            syncTrajectoryAfterCapture();
+            document.getElementById("error").textContent =
+              "采集结束。已在「轨迹幅度」里选中刚采的第一种（可改）。确认部位与采集一致后再运行。";
+          });
+        }
+      }
+    }
+
+    function applyWaypointState(data, keepUserSelection) {
+      if (data && data.captured_presets) {
+        lastCapturedPresets = data.captured_presets;
+      }
+      renderTrajectorySelect(
+        data && data.captured_presets,
+        document.getElementById("arm").value,
+        keepUserSelection !== false);
+    }
+
+    function refresh() {
+      return fetch("/api/state").then(function (response) { return response.json(); }).then(function (data) {
+        setServerOk(true);
+        renderStaleServerBanner(data);
+        renderJob(data.job);
+        renderHistory(data.history || []);
+        if (data.captured_presets) {
+          applyWaypointState(data);
+        } else {
+          fetch("/api/waypoints").then(function (r) { return r.ok ? r.json() : null; }).then(function (wp) {
+            if (wp && wp.captured_presets) applyWaypointState(wp);
+            else renderTrajectorySelect({}, document.getElementById("arm").value);
+          }).catch(function () {
+            renderTrajectorySelect({}, document.getElementById("arm").value);
+          });
+        }
+        var selected = document.getElementById("history").value;
+        if (!selected) {
+          var latestId = data.latest && data.latest.id;
+          if (latestId !== shownId || !document.getElementById("results").children.length) {
+            shownId = latestId || "";
+            renderRecord(data.latest);
+          }
+        }
+      }).catch(function () {
+        serverOk = false;
+        document.getElementById("error").textContent = apiDownMessage();
+        setButtonsDisabled(busy);
+        fetch("/api/waypoints").then(function (r) { return r.ok ? r.json() : null; }).then(function (wp) {
+          if (wp && wp.captured_presets) applyWaypointState(wp);
+        }).catch(function () {});
+      });
+    }
+
+    if (location.protocol === "file:") {
+      document.getElementById("error").textContent = apiDownMessage({});
+    } else {
+      setButtonsDisabled(false);
+    }
+
+    document.getElementById("run15").onclick = function () { runSelected("1.5"); };
+    document.getElementById("run2").onclick = function () { runSelected("2"); };
+    document.getElementById("runBoth").onclick = function () { runSelected("both"); };
+    document.getElementById("estopBoth").onclick = function () {
+      if (!window.confirm("对 1.5 代和 2 代同时下发软件急停？")) return;
+      var addr = hosts();
+      post("/api/estop", {host15: addr.host15, host2: addr.host2});
+    };
+    document.getElementById("history").onchange = function () {
+      imageStamp = Date.now();
+      showRecord(document.getElementById("history").value);
+    };
+    document.getElementById("arm").onchange = function () {
+      applyWaypointState({ captured_presets: lastCapturedPresets }, true);
+    };
+    document.getElementById("trajectory").onchange = function () {
+      document.getElementById("error").textContent = "";
+    };
+    document.getElementById("capFull").onclick = function () {
+      var presets = selectedCapturePresets();
+      if (!presets.length) {
+        document.getElementById("error").textContent = "请至少勾选一个轨迹幅度。";
+        return;
+      }
+      if (!window.confirm(
+          "采集双臂 + 躯干起点，幅度: " + presets.join(", ") + " ？\n请确认 1.5 代已上电并就位。")) return;
+      post("/api/capture", {scope: "full", host: hosts().host15, presets: presets}).then(refresh);
+    };
+
+    refresh();
+    setInterval(refresh, 800);
+  </script>
+</body>
+</html>
