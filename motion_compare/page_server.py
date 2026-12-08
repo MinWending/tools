@@ -70,7 +70,21 @@ def save_history(session_name, spec):
         text.append("这一次还缺另一代的录制，曲线里只有已经跑过的那一代。")
     with open(os.path.join(folder, "metrics.txt"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(text) + "\n")
-    charts.sort(key=lambda path: (0 if os.path.basename(path).startswith("overview_") else 1, path))
+    def _chart_order(path):
+        name = os.path.basename(path)
+        if name.startswith("overview_scorecard"):
+            return (0, name)
+        if name.startswith("overview_duration"):
+            return (1, name)
+        if name.startswith("overview_progress"):
+            return (2, name)
+        if name.startswith("overview_delta"):
+            return (3, name)
+        if name.startswith("overview_"):
+            return (4, name)
+        return (5, name)
+
+    charts.sort(key=_chart_order)
     record = {
         "id": folder_name,
         "session": session_name,
@@ -179,14 +193,15 @@ def _run_job(name, args_list, afterwards=None):
     threading.Thread(target=work, daemon=True).start()
 
 
-def _captured_presets_catalog():
-    dual = motion_common.list_captured_presets("dual")
+def _captured_presets_catalog(trajectory_style="blend"):
+    style = motion_common.normalize_trajectory_style(trajectory_style)
+    dual = motion_common.list_captured_presets("dual", style)
     return {
-        "right": motion_common.list_captured_presets("right"),
-        "left": motion_common.list_captured_presets("left"),
+        "right": motion_common.list_captured_presets("right", style),
+        "left": motion_common.list_captured_presets("left", style),
         "dual": dual,
         "full": dual,
-        "single": motion_common.list_captured_presets("right"),
+        "single": motion_common.list_captured_presets("right", style),
     }
 
 
@@ -212,13 +227,17 @@ def _start_capture(scope, host, presets):
     _run_job(label, args)
 
 
-def _start_run(mode, speed, speed15, speed2, arm, target, host15, host2, preset):
+def _start_run(
+    mode, speed, speed15, speed2, arm, target, host15, host2, preset,
+    trajectory_style="blend",
+):
     host15 = _check_host(host15)
     host2 = _check_host(host2)
     s15 = int(speed15 if speed15 is not None else (speed if speed is not None else 50))
     s2 = int(speed2 if speed2 is not None else (speed if speed is not None else s15))
     spec = motion_common.build_runtime_spec(
-        mode, s15, arm, motion_common.normalize_preset(preset or "std"), speed_2=s2)
+        mode, s15, arm, motion_common.normalize_preset(preset or "std"),
+        speed_2=s2, trajectory_style=trajectory_style or "blend")
     session_name = spec["session"]
 
     def afterwards():
@@ -320,7 +339,9 @@ class Handler(BaseHTTPRequestHandler):
                 "host15": HOST_15,
                 "host2": HOST_2,
                 "trajectory_catalog": motion_common.trajectory_catalog(),
-                "captured_presets": _captured_presets_catalog(),
+                "trajectory_style_catalog": motion_common.trajectory_style_catalog(),
+                "captured_presets_blend": _captured_presets_catalog("blend"),
+                "captured_presets_joint": _captured_presets_catalog("joint"),
                 "latest": record_detail(None) if history else None,
                 "history": history,
             })
@@ -328,8 +349,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/waypoints":
             self._json({
                 "api_version": API_VERSION,
-                "captured_presets": _captured_presets_catalog(),
                 "trajectory_catalog": motion_common.trajectory_catalog(),
+                "trajectory_style_catalog": motion_common.trajectory_style_catalog(),
+                "captured_presets_blend": _captured_presets_catalog("blend"),
+                "captured_presets_joint": _captured_presets_catalog("joint"),
             })
             return
         if path == "/api/record":
@@ -380,6 +403,7 @@ class Handler(BaseHTTPRequestHandler):
                     body.get("host15") or HOST_15,
                     body.get("host2") or HOST_2,
                     body.get("trajectory"),
+                    body.get("trajectory_style") or body.get("trajectoryStyle"),
                 )
             elif path == "/api/estop":
                 _estop_both(body.get("host15") or HOST_15, body.get("host2") or HOST_2)

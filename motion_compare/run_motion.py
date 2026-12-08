@@ -59,8 +59,15 @@ def wait_until(predicate, timeout, label, progress_fn=None):
     return False
 
 
-# 1.5 MoveL 密化步数；2 代默认 line_steps=0（J/L 交替，不藏段间停顿）
+# 1.5 单臂 NRT MoveL 密化步数；2 代 blend 默认不改动 J/L（仅 --gen2-line-steps>=2 才收成关节）
 RETARGET_LINE_STEPS = {"std": 4, "lg": 6, "xl": 8}
+
+
+def resolve_gen2_line_steps(cli_value, spec=None, preset="std"):
+    """blend 混合轨迹：默认 0=保留关节/直线交替；>=2 才把直线段胸口插值成关节密点。"""
+    if cli_value is not None:
+        return int(cli_value)
+    return 0
 
 _ARM_PAIR = None
 
@@ -116,15 +123,27 @@ def _append_pose_waypoint(out, generation, side, joints, blend):
     })
 
 
-def prepare_points_for_15(raw_points, side, preset, mode, dispatch_scope=None):
-    """NRT 密化 MoveL 仅用于单臂；双臂/全身保留 J/L（全 MoveL 对齐路点 0 后易只动一点就停）。"""
+def prepare_points_for_15(
+    raw_points, side, preset, mode, dispatch_scope=None, trajectory_style=None):
+    """joint 会话：各 scope 均全关节；blend 单臂密化 MoveL，双臂/全身保留 J/L。"""
     mode = str(mode or "nrt").strip().lower()
+    style = motion_common.normalize_trajectory_style(trajectory_style or "blend")
     scope = ""
     if dispatch_scope:
         try:
             scope = motion_common.normalize_scope(dispatch_scope)
         except ValueError:
             scope = ""
+    if style == "joint":
+        blend = motion_common.CONTINUOUS_BLEND_MM
+        out = []
+        for point in raw_points:
+            out.append({
+                "kind": "joint",
+                "joints": [float(v) for v in point["joints"]],
+                "threshold_mm": int(point.get("threshold_mm") or blend),
+            })
+        return out
     if mode == "nrt" and scope not in ("full", "dual"):
         return expand_continuous_movel_15(raw_points, side, preset)
     return [dict(p) for p in raw_points]
@@ -329,8 +348,12 @@ def retarget_to_gen2(points, side, preset="std", line_steps=None):
     else:
         joint_n = sum(1 for p in retargeted if p.get("kind") == "joint")
         line_n = sum(1 for p in retargeted if p.get("kind") == "line")
-        print("{}: {} 路点 -> {} 点（关节 {} 直线 {}，J/L 交替）".format(
-            side, len(points), len(retargeted), joint_n, line_n))
+        if line_n == 0:
+            print("{}: {} 路点 -> {} 点（全关节）".format(
+                side, len(points), len(retargeted)))
+        else:
+            print("{}: {} 路点 -> {} 点（关节 {} 直线 {}，J/L 交替）".format(
+                side, len(points), len(retargeted), joint_n, line_n))
     return retargeted
 
 
@@ -941,9 +964,21 @@ def main(argv):
     )
     parser.add_argument(
         "--trajectory", default="std", choices=sorted(motion_common.TRAJECTORY_PRESETS.keys()))
+    parser.add_argument(
+        "--trajectory-style",
+        dest="trajectory_style",
+        default="blend",
+        choices=sorted(motion_common.TRAJECTORY_STYLES.keys()),
+        help="blend=混合 J/L，joint=全关节（路点文件 *_joint.json）")
     parser.add_argument("--host", default="192.168.2.210")
     parser.add_argument("--http-port", type=int, default=motion_common.HTTP_PORT)
     parser.add_argument("--ros-port", type=int, default=motion_common.ROS_PORT)
+    parser.add_argument(
+        "--ros-wait",
+        type=float,
+        default=8.0,
+        help="订阅 /joint_states 后等待首帧的最长时间（秒）",
+    )
     parser.add_argument("--generation", required=True, help="1.5 或 2")
     parser.add_argument("--timeout", type=float, default=180.0, help="动作最长等待秒数")
     parser.add_argument(
@@ -959,8 +994,8 @@ def main(argv):
     parser.add_argument(
         "--gen2-line-steps",
         type=int,
-        default=0,
-        help="2 代直线胸口插值步数；0=保持关节/直线交替（默认，段间停顿可见）；>=2 才密化成纯关节")
+        default=None,
+        help="2 代 blend 直线插值步数；默认 0=保持 J/L 交替；>=2 才把直线收成关节（如 std 用 4）")
     parser.add_argument(
         "--with-body-waist",
         action="store_true",
@@ -977,6 +1012,11 @@ def main(argv):
         type=float,
         default=motion_common.DEFAULT_BODY_WAIST_CYCLES,
         help="整段轨迹内腰 1/2 轴完整来回次数（t=0/1 回 home），默认 2")
+    parser.add_argument(
+        "--without-body-joints",
+        action="store_true",
+        help="躯干 /joint_states 不可用时：仍下发腰摆，只录左/右臂（CSV 无 body 列）",
+    )
     args = parser.parse_args(argv)
     align_start = not args.no_align_start
 
@@ -987,7 +1027,8 @@ def main(argv):
         if args.speed is None:
             raise RuntimeError("请指定 --speed 或 --session")
         spec = motion_common.build_runtime_spec(
-            args.mode, args.speed, args.scope, args.trajectory)
+            args.mode, args.speed, args.scope, args.trajectory,
+            trajectory_style=args.trajectory_style)
     points_by_part = motion_common.points_by_part(spec)
     parts = tuple(points_by_part.keys())
 
@@ -1006,13 +1047,32 @@ def main(argv):
     raw_by_part = {
         part: [dict(p) for p in points_by_part[part]] for part in parts
     }
+    traj_style = motion_common.normalize_trajectory_style(
+        spec.get("trajectory_style") or "blend")
+    gen2_line_steps = resolve_gen2_line_steps(args.gen2_line_steps, spec, preset)
     if generation == "2":
-        print("2 代：URDF 胸口对齐重定向（不改成纯关节，保留 J/L 交替）")
+        if traj_style == "joint":
+            print("2 代：URDF 胸口对齐；轨迹为全关节下发")
+        elif gen2_line_steps >= 2:
+            print(
+                "2 代：URDF 胸口对齐，直线插值收成关节（line_steps={}，显式指定）".format(
+                    gen2_line_steps))
+        else:
+            print("2 代：URDF 胸口对齐，保持关节/直线交替（line_steps=0）")
         points_by_part = {
             part: retarget_to_gen2(
-                raw_by_part[part], part, preset, line_steps=args.gen2_line_steps)
+                raw_by_part[part], part, preset, line_steps=gen2_line_steps)
             for part in parts
         }
+        if traj_style == "joint":
+            points_by_part = {
+                part: (
+                    finalize_continuous_points(points_by_part[part], part, "2")
+                    if part != "body"
+                    else points_by_part[part]
+                )
+                for part in parts
+            }
         sent_spec = dict(spec)
         sent_spec["points"] = points_by_part if len(parts) > 1 else points_by_part[parts[0]]
         sent_spec["frame"] = "gen2_arm_base_from_urdf"
@@ -1020,7 +1080,11 @@ def main(argv):
         dispatch_scope = spec.get("dispatch_scope") or spec.get("arm") or "right"
         if mode == "nrt":
             scope15 = motion_common.normalize_scope(dispatch_scope)
-            if scope15 in ("full", "dual"):
+            if traj_style == "joint":
+                print(
+                    "1.5 {} NRT：全关节路点（含双臂/全身）".format(
+                        "全身" if scope15 == "full" else ("双臂" if scope15 == "dual" else "单臂")))
+            elif scope15 in ("full", "dual"):
                 print(
                     "1.5 {} NRT：保留关节/直线交替（不密化 MoveL，避免只动一点就停）".format(
                         "全身" if scope15 == "full" else "双臂"))
@@ -1032,7 +1096,8 @@ def main(argv):
                 "力控" if force else "RT"))
         points_by_part = {
             part: prepare_points_for_15(
-                raw_by_part[part], part, preset, mode, dispatch_scope=dispatch_scope)
+                raw_by_part[part], part, preset, mode, dispatch_scope=dispatch_scope,
+                trajectory_style=spec.get("trajectory_style"))
             for part in parts
         }
         sent_spec = dict(spec)
@@ -1055,15 +1120,26 @@ def main(argv):
         print("躯干：腰 1/2 轴 ±{:.1f}° / ±{:.1f}°，{} 个路点与臂同步，{} 次来回摆".format(
             amp[0], amp[1], len(points_by_part["body"]), cycles))
     record_parts = motion_common.motion_record_parts(points_by_part)
+    if args.without_body_joints:
+        filtered = tuple(p for p in record_parts if p != "body")
+        if not filtered:
+            raise RuntimeError("--without-body-joints 时没有可录制的臂部件")
+        if "body" in record_parts:
+            print(
+                "警告: --without-body-joints，仍下发躯干腰摆，但 CSV 不录 body（需修 arm_node_body 后再做全身对比）")
+        record_parts = filtered
     label = motion_common.dispatch_label(sent_spec)
 
     recorder = motion_common.JointRecorder(
-        args.host, args.ros_port, generation, parts=record_parts)
+        args.host, args.ros_port, generation, parts=record_parts,
+        http_port=args.http_port)
     print("订阅{} ws://{}:{} generation={}".format(label, args.host, args.ros_port, generation))
     recorder.start()
     try:
         motion_common.ensure_gateway_motion_gate(args.host, args.http_port)
-        recorder.wait_first(8.0)
+        if "body" in record_parts:
+            motion_common.early_check_body_joint_stream(recorder)
+        recorder.wait_first(float(args.ros_wait))
         if align_start:
             align_to_start(
                 args.host, args.http_port, generation, recorder,
@@ -1078,6 +1154,9 @@ def main(argv):
         drop_leading_coincident_arm_points(
             points_by_part, args.host, args.http_port,
             dispatch_scope=dispatch_scope)
+        if traj_style == "joint":
+            motion_common.assert_joint_trajectory_pure(
+                points_by_part, motion_common.normalize_generation(generation))
         assert_arm_trajectory_movable(points_by_part)
         time.sleep(0.05)
         if force:

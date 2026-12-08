@@ -348,9 +348,22 @@ def write_overview_duration(path, runs, parts, title):
                     'font-family="sans-serif">{:.2f}s</text>'.format(
                         x0 + bar_w / 2, base_y - h - 6, value))
             x0 += bar_w + gap
-    lines.append(
-        '<text x="24" y="268" font-size="12" font-family="Microsoft YaHei, sans-serif" '
-        'fill="#5c564c">柱越高用时越长。绿 1.5 代，蓝 2 代。</text>')
+    for part in parts:
+        d15 = durations[part].get("1.5")
+        d2 = durations[part].get("2")
+        if d15 is None or d2 is None or d15 < 1e-6:
+            continue
+        improvement = pct(d15, d2)
+        note = compare_words(d15, d2, "2代用时更短", "2代用时更长")
+        lines.append(
+            '<text x="24" y="268" font-size="12" font-family="Microsoft YaHei, sans-serif" '
+            'fill="#5c564c">柱越高用时越长。绿 1.5 代，蓝 2 代。{}（{}）相对 1.5 节约。</text>'.format(
+                PART_LABEL[part], note))
+        break
+    else:
+        lines.append(
+            '<text x="24" y="268" font-size="12" font-family="Microsoft YaHei, sans-serif" '
+            'fill="#5c564c">柱越高用时越长。绿 1.5 代，蓝 2 代。</text>')
     lines.append("</svg>")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines))
@@ -390,8 +403,11 @@ def write_progress_chart(path, runs, part, title, delta=False):
             "xs": xs,
             "ys": ys,
         })
-        ylabel = "转速差 (°/s)"
-        caption = "路径进度 0–100%。正数表示 2 代该处更快（转速更高）。"
+        ylabel = "2代 − 1.5代 (°/s)"
+        caption = (
+            "横轴：关节空间路径完成了百分之几。纵轴：同一路径位置处 2 代比 1.5 代的瞬时转速差。"
+            "曲线在 0 上方表示 2 代此处转得更快；在 0 下方表示 1.5 代更快。"
+            "（不是用时差，是「走到同一路径点」时的转速对比。）")
     else:
         for generation in GENERATIONS:
             run = runs.get(generation)
@@ -412,8 +428,12 @@ def write_progress_chart(path, runs, part, title, delta=False):
             })
         if len(lines) < 1:
             return False
-        ylabel = "合成峰值转速 (°/s)"
-    return write_svg(path, title, ylabel, lines, xlabel="路径进度 (%)")
+        ylabel = "各轴合成峰值转速 (°/s)"
+        caption = (
+            "横轴：路径进度 0–100%。纵轴：该时刻 7 个关节里转速最大的那一轴（度/秒）。"
+            "两条线叠在一起看，可看出整段谁在飙转速、谁在保守巡航。")
+    return write_svg(
+        path, title, ylabel, lines, xlabel="路径进度 (%)", caption=caption)
 
 
 def load_runs(runs_dir):
@@ -466,7 +486,7 @@ def nice_ticks(low, high, count):
     return ticks
 
 
-def write_svg(path, title, ylabel, lines, xlabel="时间 (s)"):
+def write_svg(path, title, ylabel, lines, xlabel="时间 (s)", caption=None):
     width = 1000
     height = 520
     left, right, top, bottom = 72, 860, 42, 470
@@ -541,6 +561,10 @@ def write_svg(path, title, ylabel, lines, xlabel="时间 (s)"):
             '<text x="{}" y="{}" font-size="11" font-family="sans-serif" fill="#1c1a17">{}</text>'.format(
                 legend_x + 28, legend_y + 4, xml_text(line["name"])))
         legend_y += 16
+    if caption:
+        parts.append(
+            '<text x="72" y="{}" font-size="12" font-family="Microsoft YaHei, sans-serif" '
+            'fill="#5c564c">{}</text>'.format(height - 10, xml_text(caption)))
     parts.append("</svg>")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(parts))
@@ -690,23 +714,102 @@ def write_joint_svg(path, title, ylabel, panels, caption):
     return True
 
 
+def primary_compare_part(runs):
+    """优先用右臂做一句话结论；没有则左臂、躯干。"""
+    for part in ("right", "left", "body"):
+        both = True
+        for generation in GENERATIONS:
+            run = runs.get(generation)
+            if run is None or part not in run:
+                both = False
+                break
+        if both:
+            return part
+    return None
+
+
+def write_overview_scorecard(path, runs, title):
+    """一页三指标：用时 / 顺滑(jerk) / 停稳，带百分比。"""
+    part = primary_compare_part(runs)
+    if part is None:
+        return False
+    run_a = runs.get("1.5")
+    run_b = runs.get("2")
+    w15 = part_window(run_a, part) if run_a is not None and part in run_a else None
+    w2 = part_window(run_b, part) if run_b is not None and part in run_b else None
+    if w15 is None or w2 is None:
+        return False
+    d15, d2 = w15["duration"], w2["duration"]
+    j15, j2 = stability(w15, w2)
+    s15 = settle_speed_rms(w15)
+    s2 = settle_speed_rms(w2)
+    cards = [
+        ("完成用时", "{:.2f}s".format(d15), "{:.2f}s".format(d2),
+         compare_words(d15, d2, "2代更快", "2代更慢"), "#1f6b5a", "#2458a8"),
+        ("顺滑 jerk", fmt_num(j15, 1), fmt_num(j2, 1),
+         compare_words(j15, j2, "2代更顺", "2代更颠"), "#1f6b5a", "#2458a8"),
+        ("停稳波动", fmt_num(s15, 2), fmt_num(s2, 2),
+         compare_words(s15, s2, "2代更稳", "2代更抖") if s15 and s2 else "还不能比",
+         "#1f6b5a", "#2458a8"),
+    ]
+    width, height = 720, 220
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">'.format(width, height),
+        '<rect width="100%" height="100%" fill="#f0ebe3"/>',
+        '<text x="24" y="28" font-size="16" font-family="Microsoft YaHei, sans-serif">{} · 结论（{}）</text>'.format(
+            xml_text(title), xml_text(PART_LABEL[part])),
+    ]
+    x0 = 24
+    card_w = 210
+    for label, v15, v2, verdict, c15, c2 in cards:
+        lines.append(
+            '<rect x="{}" y="44" width="{}" height="148" rx="8" fill="#fff" stroke="#c8bfb0"/>'.format(
+                x0, card_w))
+        lines.append(
+            '<text x="{}" y="68" font-size="13" font-family="Microsoft YaHei, sans-serif" '
+            'fill="#5c564c">{}</text>'.format(x0 + 12, xml_text(label)))
+        lines.append(
+            '<text x="{}" y="96" font-size="12" fill="{}" font-family="Microsoft YaHei, sans-serif">'
+            '1.5  {}</text>'.format(x0 + 12, c15, xml_text(v15)))
+        lines.append(
+            '<text x="{}" y="118" font-size="12" fill="{}" font-family="Microsoft YaHei, sans-serif">'
+            '2代  {}</text>'.format(x0 + 12, c2, xml_text(v2)))
+        lines.append(
+            '<text x="{}" y="148" font-size="13" font-weight="bold" font-family="Microsoft YaHei, sans-serif" '
+            'fill="#1c1a17">{}</text>'.format(x0 + 12, xml_text(verdict)))
+        x0 += card_w + 16
+    lines.append(
+        '<text x="24" y="208" font-size="11" font-family="Microsoft YaHei, sans-serif" fill="#5c564c">'
+        '百分比是相对 1.5 代：用时/jerk/停稳波动变小即为提升。下面柱图与曲线是同一套数据的展开。</text>')
+    lines.append("</svg>")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
+    return True
+
+
 def write_overview_charts(runs, out_dir, title_prefix):
     written = []
     parts = active_parts(runs)
     if not parts:
         return written
     prefix = title_prefix or "运动对比"
+    score = os.path.join(out_dir, "overview_scorecard.svg")
+    if write_overview_scorecard(score, runs, prefix):
+        written.append(score)
     overview = os.path.join(out_dir, "overview_duration.svg")
-    if write_overview_duration(overview, runs, parts, prefix + " · 用时"):
+    if write_overview_duration(overview, runs, parts, prefix + " · 完成用时（越少越快）"):
         written.append(overview)
     for part in parts:
         if part not in ("left", "right"):
             continue
         path = os.path.join(out_dir, "overview_progress_{}.svg".format(part))
-        if write_progress_chart(path, runs, part, prefix + " · " + PART_LABEL[part] + " 路径转速", False):
+        if write_progress_chart(
+                path, runs, part, prefix + " · " + PART_LABEL[part] + " 沿路径转速", False):
             written.append(path)
         path = os.path.join(out_dir, "overview_delta_{}.svg".format(part))
-        if write_progress_chart(path, runs, part, prefix + " · " + PART_LABEL[part] + " 转速差", True):
+        if write_progress_chart(
+                path, runs, part, prefix + " · " + PART_LABEL[part] + " 同路径谁更快", True):
             written.append(path)
     return written
 
@@ -817,12 +920,14 @@ def metric_lines(runs, headline):
     for row in summary_verdict(runs):
         lines.append(row)
     lines.append("")
-    lines.append("用时：从手臂真正开始动，到停稳。时间短的更快。")
-    lines.append("路径50%：走到一半路径用了多久。落后表示跟踪慢。")
-    lines.append("停稳抖动：停下来的最后 0.5 秒里转速波动，越小越好。")
-    lines.append("顺不顺：同样路径上速度变化急不急（jerk），越小越顺。")
-    lines.append("主图：overview_duration 用时柱；overview_progress 同样路径进度比转速；overview_delta 蓝正表示 2 代更快。")
-    lines.append("详情：每关节角度/转速（时间轴）可展开查看。")
+    lines.append("【怎么看图】")
+    lines.append("1. 结论卡片 / 用时柱：比「整段动作几秒做完」——这是最直观的「速度性能」。")
+    lines.append("2. 沿路径转速：两条线在路径进度上的转速；看谁在中段巡航高、谁靠近起停时更猛。")
+    lines.append("3. 同路径谁更快：同一路径百分比下「2代转速 − 1.5代转速」。在 0 线上方=2代该处转得更快；")
+    lines.append("   不是「快了几秒」，而是「走到同一个路径点时瞬时转速差」。想只看总快慢，只看用时柱即可。")
+    lines.append("4. 展开详情：每关节角度/转速随时间变化，查单轴抖动。")
+    lines.append("")
+    lines.append("指标说明：jerk（加加速度感）越小越顺；停稳 RMS 是停下来前 0.5s 转速波动，越小越稳。")
     lines.append("")
     lines.append("【速度】用时与半程")
     for part in motion_common.PARTS:

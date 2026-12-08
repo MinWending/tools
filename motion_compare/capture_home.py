@@ -93,10 +93,12 @@ def main(argv):
         else:
             data["points"] = captured
             data["home"] = homes
-        motion_common.save_captured(save_scope, data, preset)
+        motion_common.save_captured(save_scope, data, preset, "blend")
+        joint_path = motion_common.save_joint_variant_from_blend(save_scope, data, preset)
         print("== {} (x{}) ==".format(label, scale))
-        print("  已写入 {}".format(os.path.basename(
-            motion_common.captured_path(save_scope, preset))))
+        print("  已写入 {}（混合 J/L）".format(os.path.basename(
+            motion_common.captured_path(save_scope, preset, "blend"))))
+        print("  已写入 {}（全关节）".format(os.path.basename(joint_path)))
         if scope == "full" and homes.get("body"):
             bj = homes["body"]["joints"]
             print("-- body（起点关节，rad）: {}".format(

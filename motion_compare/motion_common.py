@@ -5,6 +5,7 @@
 """
 from __future__ import print_function
 
+import copy
 import json
 import math
 import os
@@ -45,8 +46,13 @@ TRAJECTORY_PRESETS = {
     "lg": {"label": "大行程", "scale": 1.4},
     "xl": {"label": "夸张", "scale": 1.85},
 }
+TRAJECTORY_STYLES = {
+    "blend": "混合 J/L",
+    "joint": "全关节",
+}
 SESSION_RE = __import__("re").compile(
-    r"^(nrt|rt|fc)_(single|right|left|dual|full)(?:_(std|lg|xl))?_speed(\d+)(?:-(\d+))?$")
+    r"^(nrt|rt|fc)_(single|right|left|dual|full)"
+    r"(?:_(std|lg|xl))?(?:_(joint))?_speed(\d+)(?:-(\d+))?$")
 
 
 def normalize_scope(arm_scope):
@@ -131,6 +137,46 @@ def normalize_preset(preset):
     return key
 
 
+def normalize_trajectory_style(style):
+    key = str(style or "blend").strip().lower()
+    aliases = {
+        "blend": "blend",
+        "mixed": "blend",
+        "jl": "blend",
+        "joint": "joint",
+        "joints": "joint",
+        "all_joint": "joint",
+        "j": "joint",
+    }
+    if key not in aliases:
+        raise ValueError("轨迹类型只能是 blend（混合 J/L）或 joint（全关节）")
+    return aliases[key]
+
+
+def joint_only_waypoint(point):
+    """直线路点改为关节路点（保留示教关节与转弯半径）。"""
+    out = dict(point)
+    out["kind"] = "joint"
+    for key in ("pose", "xyz", "orientation"):
+        out.pop(key, None)
+    return out
+
+
+def joint_only_points(points):
+    """单臂路点列表或双臂 dict → 全关节。"""
+    if isinstance(points, dict):
+        return {part: joint_only_points(val) for part, val in points.items()}
+    return [joint_only_waypoint(p) for p in points]
+
+
+def captured_path_for_style(blend_path, style):
+    style = normalize_trajectory_style(style)
+    if style == "blend":
+        return blend_path
+    root, ext = os.path.splitext(blend_path)
+    return root + "_joint" + ext
+
+
 def _check_speed(speed):
     value = int(speed)
     if value < 1 or value > 100:
@@ -138,7 +184,8 @@ def _check_speed(speed):
     return value
 
 
-def session_id(mode, speed, arm_scope, preset="std", speed_2=None):
+def session_id(
+    mode, speed, arm_scope, preset="std", speed_2=None, trajectory_style="blend"):
     token = session_scope_token(arm_scope)
     mode = str(mode or "nrt").strip().lower()
     if mode not in ("nrt", "rt", "fc"):
@@ -146,10 +193,13 @@ def session_id(mode, speed, arm_scope, preset="std", speed_2=None):
     speed = _check_speed(speed)
     speed_2 = _check_speed(speed_2) if speed_2 is not None else speed
     preset = normalize_preset(preset)
-    if preset == "std":
-        sid = "{}_{}_speed{}".format(mode, token, speed)
-    else:
-        sid = "{}_{}_{}_speed{}".format(mode, token, preset, speed)
+    style = normalize_trajectory_style(trajectory_style)
+    tokens = [token]
+    if preset != "std":
+        tokens.append(preset)
+    if style == "joint":
+        tokens.append("joint")
+    sid = "{}_{}_speed{}".format(mode, "_".join(tokens), speed)
     if speed_2 != speed:
         sid += "-{}".format(speed_2)
     return sid
@@ -159,13 +209,15 @@ def parse_session(session_name):
     match = SESSION_RE.match(str(session_name or "").strip())
     if not match:
         raise ValueError(
-            "会话名格式应为 nrt_right_speed50、nrt_dual_xl_speed50-30、nrt_full_speed50 等：{}".format(
-                session_name))
+            "会话名格式应为 nrt_right_speed50、nrt_dual_joint_speed50、"
+            "nrt_dual_lg_joint_speed50-30、nrt_full_speed50 等：{}".format(session_name))
     mode, scope = match.group(1), match.group(2)
     preset = match.group(3) or "std"
-    speed_15 = int(match.group(4))
-    speed_2 = int(match.group(5)) if match.group(5) else speed_15
-    return mode, scope, speed_15, preset, speed_2
+    style_token = match.group(4)
+    speed_15 = int(match.group(5))
+    speed_2 = int(match.group(6)) if match.group(6) else speed_15
+    style = "joint" if style_token == "joint" else "blend"
+    return mode, scope, speed_15, preset, speed_2, style
 
 
 def speed_for_generation(spec, generation):
@@ -175,15 +227,40 @@ def speed_for_generation(spec, generation):
     return int(spec.get("speed_15") or spec.get("speed") or 50)
 
 
-def session_title(mode, speed, arm_scope, force_control=False, preset="std", speed_2=None):
+def suggest_speed_2_joint_match(speed_15):
+    """全关节 NRT 时，与 1.5 同数字的 2 代 % 往往更快；经验 P2≈0.25–0.3×P15。"""
+    return max(1, min(100, int(round(float(speed_15) * 0.27))))
+
+
+def assert_joint_trajectory_pure(points_by_part, label):
+    """全关节会话：两侧下发必须全是 kind=joint。"""
+    for part, points in points_by_part.items():
+        if part not in PARTS or part == "body":
+            continue
+        lines = [
+            index for index, pt in enumerate(points)
+            if str(pt.get("kind") or "joint").lower() == "line"
+        ]
+        if lines:
+            raise RuntimeError(
+                "{} {} 在全关节会话里仍含 {} 个直线路点（索引 {}），请检查 prepare/密化逻辑".format(
+                    label, part, len(lines), lines[:5]))
+
+
+def session_title(
+    mode, speed, arm_scope, force_control=False, preset="std", speed_2=None,
+    trajectory_style="blend"):
     scope = normalize_scope(arm_scope)
     where = DISPATCH_SCOPE_LABELS.get(scope, scope)
     speed = _check_speed(speed)
     speed_2 = _check_speed(speed_2) if speed_2 is not None else speed
     preset = normalize_preset(preset)
+    style = normalize_trajectory_style(trajectory_style)
     amp = ""
     if preset != "std":
         amp = " {}".format(TRAJECTORY_PRESETS[preset]["label"])
+    if style == "joint":
+        amp += " 全关节"
     if speed_2 != speed:
         speed_text = "1.5={}% 2={}%".format(speed, speed_2)
     else:
@@ -222,15 +299,27 @@ def _captured_path_candidates(arm_scope, preset):
     return out
 
 
-def captured_path(arm_scope, preset="std"):
+def captured_path(arm_scope, preset="std", trajectory_style="blend"):
+    blend = None
+    for path in _captured_path_candidates(arm_scope, preset):
+        if os.path.isfile(path):
+            blend = path
+            break
+    if blend is None:
+        blend = _captured_path_candidates(arm_scope, preset)[0]
+    return captured_path_for_style(blend, trajectory_style)
+
+
+def captured_preset_available(arm_scope, preset, trajectory_style="blend"):
+    return os.path.isfile(captured_path(arm_scope, preset, trajectory_style))
+
+
+def blend_captured_path(arm_scope, preset="std"):
+    """混合 J/L 路点文件路径（生成全关节版时的源）。"""
     for path in _captured_path_candidates(arm_scope, preset):
         if os.path.isfile(path):
             return path
     return _captured_path_candidates(arm_scope, preset)[0]
-
-
-def captured_preset_available(arm_scope, preset):
-    return os.path.isfile(captured_path(arm_scope, preset))
 
 
 def narrow_captured_to_arm(data, arm):
@@ -250,19 +339,27 @@ def narrow_captured_to_arm(data, arm):
     return out
 
 
-def list_captured_presets(arm_scope):
+def list_captured_presets(arm_scope, trajectory_style="blend"):
     scope = waypoint_storage_scope(arm_scope)
+    style = normalize_trajectory_style(trajectory_style)
     found = []
     for key in TRAJECTORY_PRESETS:
-        if captured_preset_available(scope, key):
+        if captured_preset_available(scope, key, style):
             found.append({
                 "id": key,
                 "label": TRAJECTORY_PRESETS[key]["label"],
                 "scale": TRAJECTORY_PRESETS[key]["scale"],
             })
     if not found and scope in ("right", "left"):
-        return list_captured_presets("dual")
+        return list_captured_presets("dual", style)
     return found
+
+
+def trajectory_style_catalog():
+    return [
+        {"id": key, "label": label}
+        for key, label in TRAJECTORY_STYLES.items()
+    ]
 
 
 def trajectory_catalog():
@@ -344,14 +441,20 @@ def load_profile(arm_scope):
     return data
 
 
-def load_captured(arm_scope, preset="std"):
+def load_captured(arm_scope, preset="std", trajectory_style="blend"):
     scope = normalize_scope(arm_scope)
     preset = normalize_preset(preset)
-    path = captured_path(scope, preset)
+    style = normalize_trajectory_style(trajectory_style)
+    path = captured_path(scope, preset, style)
     if not os.path.isfile(path):
+        style_label = TRAJECTORY_STYLES[style]
         if preset != "std":
-            raise RuntimeError("还没有采集「{}」幅度路点".format(
-                TRAJECTORY_PRESETS[preset]["label"]))
+            raise RuntimeError(
+                "还没有「{}」「{}」幅度路点".format(
+                    style_label, TRAJECTORY_PRESETS[preset]["label"]))
+        if style == "joint":
+            raise RuntimeError(
+                "还没有全关节路点。请先采集混合轨迹，或重新点「采集数据」生成。")
         raise RuntimeError("还没有采集路点，请先点「采集数据」。")
     with open(path, "r", encoding="utf-8") as handle:
         data = json.load(handle)
@@ -360,27 +463,41 @@ def load_captured(arm_scope, preset="std"):
         if scope in data["points"]:
             data = narrow_captured_to_arm(data, scope)
     data["trajectory_preset"] = preset
+    data["trajectory_style"] = style
     return data
 
 
-def save_captured(arm_scope, data, preset="std"):
-    path = captured_path(arm_scope, preset)
+def save_captured(arm_scope, data, preset="std", trajectory_style="blend"):
+    path = captured_path(arm_scope, preset, trajectory_style)
     os.makedirs(WAYPOINTS_DIR, exist_ok=True)
     payload = dict(data)
+    style = normalize_trajectory_style(trajectory_style)
     payload["trajectory_preset"] = normalize_preset(preset)
     payload["trajectory_scale"] = TRAJECTORY_PRESETS[normalize_preset(preset)]["scale"]
+    payload["trajectory_style"] = style
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
 
 
-def build_runtime_spec(mode, speed, arm_scope, preset="std", speed_2=None):
+def save_joint_variant_from_blend(arm_scope, blend_data, preset="std"):
+    """由混合 J/L 采集生成同名幅度的全关节文件。"""
+    joint_data = copy.deepcopy(blend_data)
+    joint_data["points"] = joint_only_points(joint_data["points"])
+    joint_data["trajectory_style"] = "joint"
+    save_captured(arm_scope, joint_data, preset, "joint")
+    return captured_path(arm_scope, preset, "joint")
+
+
+def build_runtime_spec(
+    mode, speed, arm_scope, preset="std", speed_2=None, trajectory_style="blend"):
     scope = normalize_scope(arm_scope)
     mode = str(mode or "nrt").strip().lower()
     preset = normalize_preset(preset)
+    style = normalize_trajectory_style(trajectory_style)
     speed_15 = _check_speed(speed)
     speed_2 = _check_speed(speed_2) if speed_2 is not None else speed_15
-    captured = load_captured(scope, preset)
+    captured = load_captured(scope, preset, style)
     if not captured.get("points"):
         capture_hint = {
             "dual": "双臂",
@@ -397,7 +514,9 @@ def build_runtime_spec(mode, speed, arm_scope, preset="std", speed_2=None):
     spec["speed"] = speed_15
     spec["speed_15"] = speed_15
     spec["speed_2"] = speed_2
-    spec["session"] = session_id(mode, speed_15, scope, preset, speed_2)
+    spec["trajectory_style"] = style
+    spec["session"] = session_id(
+        mode, speed_15, scope, preset, speed_2, style)
     if mode == "fc":
         spec["mode"] = "rt"
         spec["force_control"] = True
@@ -408,13 +527,14 @@ def build_runtime_spec(mode, speed, arm_scope, preset="std", speed_2=None):
         spec["mode"] = "nrt"
         spec.pop("force_control", None)
     spec["title"] = session_title(
-        mode, speed_15, scope, bool(spec.get("force_control")), preset, speed_2)
+        mode, speed_15, scope, bool(spec.get("force_control")), preset, speed_2, style)
     return spec
 
 
 def spec_from_session(session_name):
-    mode, scope, speed_15, preset, speed_2 = parse_session(session_name)
-    return build_runtime_spec(mode, speed_15, scope, preset, speed_2)
+    mode, scope, speed_15, preset, speed_2, style = parse_session(session_name)
+    return build_runtime_spec(
+        mode, speed_15, scope, preset, speed_2, style)
 
 
 def stop_arm_http(host, arm_name, http_port=6540):
@@ -739,6 +859,20 @@ TOPICS = {
     "body": "/joint_states/body",
 }
 
+# 与 HumanoidRobotClient RosBridge.STATUS_QOS 一致（2 代 inex_arm 高频关节走 BEST_EFFORT）。
+ROS_STATUS_QOS = {
+    "history": "keep_last",
+    "depth": 5,
+    "reliability": "best_effort",
+    "durability": "volatile",
+}
+
+_ARM_NODE_NAME = {
+    "left": "left_arm",
+    "right": "right_arm",
+    "body": "body",
+}
+
 JOINT_NAMES = {
     "1.5": {
         "left": [
@@ -820,15 +954,18 @@ def _validate_points(data):
     points = data.get("points")
     if not points:
         return
+    style = data.get("trajectory_style") or "blend"
+    require_mixed = normalize_trajectory_style(style) == "blend"
     if isinstance(points, list):
         if len(parts) != 1:
             raise ValueError("双臂场景的 points 需要按 left、right 分开")
-        _check_point_list(points, parts[0], "points")
+        _check_point_list(points, parts[0], "points", require_mixed=require_mixed)
     elif isinstance(points, dict):
         for part in parts:
             if part == "body":
                 continue
-            _check_point_list(points.get(part), part, "points." + part)
+            _check_point_list(
+                points.get(part), part, "points." + part, require_mixed=require_mixed)
     else:
         raise ValueError("points 必须是列表，或按部位分开的对象")
 
@@ -853,13 +990,20 @@ def _check_delta_list(deltas, part, label):
         _check_arm_delta(delta, "{}[{}]".format(label, index), DOF[part])
 
 
-def _check_point_list(points, part, label):
+def _check_point_list(points, part, label, require_mixed=True):
     _check_delta_list(points, part, label)
     for index, point in enumerate(points):
-        _check_arm_point(point, "{}[{}]".format(label, index), DOF[part])
+        if require_mixed or point.get("kind") == "line":
+            _check_arm_point(point, "{}[{}]".format(label, index), DOF[part])
+        else:
+            _check_arm_delta(point, "{}[{}]".format(label, index), DOF[part])
     kinds = [point["kind"] for point in points]
-    if "joint" not in kinds or "line" not in kinds:
+    if require_mixed and ("joint" not in kinds or "line" not in kinds):
         raise ValueError("{} 里要同时有关节运动和直线运动".format(label))
+    if not require_mixed:
+        for index, point in enumerate(points):
+            if point.get("kind") != "joint":
+                raise ValueError("{}[{}] 全关节轨迹只能是 joint".format(label, index))
 
 
 def _check_arm_delta(delta, label, dof):
@@ -1161,6 +1305,100 @@ def post_json(url, payload, timeout=60):
     return parsed
 
 
+def early_check_body_joint_stream(recorder, wait_s=2.5):
+    """全身会话：臂 topic 已有而 body 无 → 快速失败并说明与轨迹无关。"""
+    if "body" not in recorder.parts:
+        return
+    time.sleep(float(wait_s))
+    latest, _series = recorder.snapshot()
+    if "body" in latest:
+        return
+    arms_ok = [p for p in ("left", "right") if p in recorder.parts and p in latest]
+    if len(arms_ok) < 1:
+        return
+    n = fetch_body_joint_count(recorder.http_host, recorder.http_port)
+    raise RuntimeError(
+        "左/右臂 /joint_states 正常，但躯干 topic 无数据（HTTP body.joint 共 {} 个键）。"
+        "全身运动需要躯干关节反馈，这与路点/轨迹格式改动无关；"
+        "请在 1.5 机上查 arm_node_body（PCB4 连接、jointPos、状态推流），"
+        "必要时重启 ros2 launch gateway_bringup。".format(n if n >= 0 else "?"))
+
+
+def fetch_body_joint_count(host, http_port):
+    """HTTP 读 body 关节字典是否非空（1.5 无 ROS 时用）。"""
+    try:
+        url = "http://{}:{}/api/v1/arm/body".format(host, int(http_port))
+        data = (get_json(url, timeout=6).get("data") or {})
+        joint_dict = data.get("joint") or {}
+        if not isinstance(joint_dict, dict) or not joint_dict:
+            return 0
+        return len(joint_dict)
+    except Exception:
+        return -1
+
+
+def explain_joint_stream_failure(host, http_port, parts, generation, missing_parts=None):
+    """rosbridge 已连通但收不到 /joint_states 时的现场提示（2 代多为总线未 OP）。"""
+    hints = []
+    missing = tuple(missing_parts or parts)
+    try:
+        url = "http://{}:{}/api/v1/diagnostics?arm_timeout=2".format(host, int(http_port))
+        body = get_json(url, timeout=20)
+        data = body.get("data") if isinstance(body.get("data"), dict) else body
+        gen = (data or {}).get("generation") or ""
+        arms = (data or {}).get("arms") or {}
+        for part in missing:
+            arm_name = _ARM_NODE_NAME.get(part, part)
+            info = arms.get(arm_name) if isinstance(arms, dict) else None
+            if not isinstance(info, dict):
+                continue
+            age = info.get("last_joint_publish_age_ms")
+            if age is None:
+                if arm_name == "body" and normalize_generation(generation) == "1.5":
+                    n = fetch_body_joint_count(host, http_port)
+                    if n == 0:
+                        hints.append(
+                            "body: /joint_states/body 无数据，且 HTTP joint 为空。"
+                            "全身对比与轨迹文件无关，请查 arm_node_body 进程、PCB4 连接、"
+                            "以及是否 startReceiveRobotState（可重启 gateway bringup）")
+                    else:
+                        hints.append(
+                            "body: 未发 ROS 话题但 HTTP 有 {} 个关节名（可暂查 rosbridge QoS）".format(n))
+                elif arm_name == "body":
+                    hints.append(
+                        "{}: 从未发过 /joint_states/{}（2 代 inex_arm 在总线未进 OP 或尚无 joint/state 时不会发）".format(
+                            arm_name, arm_name))
+                else:
+                    hints.append(
+                        "{}: 从未发过 /joint_states/{}（总线未全部进 OP，或控制器尚未推送 joint/state）".format(
+                            arm_name, arm_name))
+            elif isinstance(age, (int, float)) and float(age) > 3000:
+                hints.append(
+                    "{}: 上次关节话题距今 {:.0f} ms，请查 inex_arm 日志".format(
+                        arm_name, float(age)))
+            if info.get("stopped"):
+                hints.append("{}: stopped=true，请先 POST /api/v1/arm/reset 或解除急停".format(arm_name))
+        if generation == "2" and gen and "gen2" not in str(gen).lower():
+            hints.append("gateway 报告代系 {}，与本次 --generation 2 不一致".format(gen))
+    except Exception as exc:
+        hints.append("读取 diagnostics 失败: {}".format(exc))
+    for part in missing:
+        arm_name = _ARM_NODE_NAME.get(part, part)
+        try:
+            get_json(
+                "http://{}:{}/api/v1/arm/{}".format(host, int(http_port), arm_name),
+                timeout=6)
+        except RuntimeError as exc:
+            text = str(exc)
+            if "总线" in text or "OP" in text or "Joint" in text or "404" in text:
+                hints.append("HTTP /api/v1/arm/{} → {}".format(arm_name, text[:240]))
+    if not hints:
+        hints.append(
+            "请确认 inex_arm、rosbridge 在跑，EtherCAT 已全部进 OP，且 {} 能订上 /joint_states/*".format(
+                "ws://{}:{}".format(host, ROS_PORT)))
+    return "排查建议:\n  - " + "\n  - ".join(hints)
+
+
 def order_positions(names, msg_names, msg_pos):
     """按关节名对齐。对不上名字但轴数相同则按话题顺序，并标明 source。"""
     if msg_pos is None:
@@ -1178,8 +1416,10 @@ def order_positions(names, msg_names, msg_pos):
 class JointRecorder(object):
     """订阅三路 /joint_states，按轴序记下位置。"""
 
-    def __init__(self, host, port, generation, parts=("right",)):
+    def __init__(self, host, port, generation, parts=("right",), http_port=6540):
         self.url = "ws://{}:{}".format(host, int(port))
+        self.http_host = host
+        self.http_port = int(http_port)
         self.generation = generation
         self.names = JOINT_NAMES[generation]
         self.parts = tuple(parts)
@@ -1223,7 +1463,51 @@ class JointRecorder(object):
             if all(part in latest for part in self.parts):
                 return {part: latest[part] for part in self.parts}
             time.sleep(0.05)
-        raise RuntimeError("在 {} 秒内没有收到 {} 关节".format(timeout, "、".join(self.parts)))
+        latest, _series = self.snapshot()
+        missing = [part for part in self.parts if part not in latest]
+        got = [part for part in self.parts if part in latest]
+        hint = explain_joint_stream_failure(
+            self.http_host, self.http_port, self.parts, self.generation,
+            missing_parts=missing)
+        raise RuntimeError(
+            "在 {:.1f} 秒内未收齐关节（{}）。仍缺：{}；已有：{}。\n{}".format(
+                float(timeout),
+                self.url,
+                "、".join(missing) if missing else "无",
+                "、".join(got) if got else "无",
+                hint))
+
+    def _subscribe_messages(self, qos):
+        msgs = []
+        for part in self.parts:
+            sub = {
+                "op": "subscribe",
+                "topic": TOPICS[part],
+                "type": "sensor_msgs/msg/JointState",
+                "queue_length": 1,
+            }
+            if qos is not None:
+                sub["qos"] = dict(qos)
+            msgs.append(sub)
+        return msgs
+
+    def _handle_publish(self, msg):
+        part = None
+        for name, topic in TOPICS.items():
+            if msg.get("topic") == topic:
+                part = name
+                break
+        if part is None or part not in self.parts:
+            return False
+        body = msg.get("msg") or {}
+        ordered, source = order_positions(
+            self.names[part], body.get("name"), body.get("position"))
+        if ordered is None:
+            return False
+        with self._lock:
+            self.series[part].append((time.monotonic(), ordered))
+            self.name_source[part] = source
+        return True
 
     def _loop(self):
         try:
@@ -1231,60 +1515,64 @@ class JointRecorder(object):
         except ImportError:
             self.error = "缺少 websocket 模块，请用 Mech-Center 的 python.exe 运行"
             return
-        ws = None
-        try:
-            ws = websocket.create_connection(self.url, timeout=5)
-            ws.settimeout(0.5)
-            for part in self.parts:
-                topic = TOPICS[part]
-                ws.send(json.dumps({
-                    "op": "subscribe",
-                    "topic": topic,
-                    "type": "sensor_msgs/msg/JointState",
-                    "queue_length": 1,
-                    "qos": {
-                        "history": "keep_last",
-                        "depth": 5,
-                        "reliability": "best_effort",
-                        "durability": "volatile",
-                    },
-                }))
-            while not self._stop.is_set():
-                try:
-                    raw = ws.recv()
-                except websocket.WebSocketTimeoutException:
+        qos_plan = [ROS_STATUS_QOS, None]
+        plan_idx = 0
+        while not self._stop.is_set():
+            ws = None
+            try:
+                ws = websocket.create_connection(self.url, timeout=5)
+                ws.settimeout(0.5)
+                qos = qos_plan[min(plan_idx, len(qos_plan) - 1)]
+                for sub in self._subscribe_messages(qos):
+                    ws.send(json.dumps(sub))
+                connected_at = time.monotonic()
+                need_parts = set(self.parts)
+                while not self._stop.is_set():
+                    try:
+                        raw = ws.recv()
+                    except websocket.WebSocketTimeoutException:
+                        raw = None
+                    if not raw:
+                        latest, _ = self.snapshot()
+                        if need_parts and all(p in latest for p in need_parts):
+                            continue
+                        if (
+                            plan_idx == 0
+                            and not any(self.series[p] for p in self.parts)
+                            and time.monotonic() - connected_at >= 3.0
+                        ):
+                            plan_idx = 1
+                            break
+                        continue
+                    try:
+                        msg = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if msg.get("op") == "status" and str(msg.get("level", "")).lower() == "error":
+                        if qos is not None:
+                            plan_idx = 1
+                            break
+                        continue
+                    if msg.get("op") != "publish":
+                        continue
+                    self._handle_publish(msg)
+                if self._stop.is_set():
+                    break
+                if plan_idx >= len(qos_plan) - 1:
+                    time.sleep(0.3)
                     continue
-                if not raw:
+                if any(self.series[p] for p in self.parts):
+                    plan_idx = 0
                     continue
-                try:
-                    msg = json.loads(raw)
-                except ValueError:
-                    continue
-                if msg.get("op") != "publish":
-                    continue
-                part = None
-                for name, topic in TOPICS.items():
-                    if msg.get("topic") == topic:
-                        part = name
-                        break
-                if part is None:
-                    continue
-                body = msg.get("msg") or {}
-                ordered, source = order_positions(
-                    self.names[part], body.get("name"), body.get("position"))
-                if ordered is None:
-                    continue
-                with self._lock:
-                    self.series[part].append((time.monotonic(), ordered))
-                    self.name_source[part] = source
-        except Exception as exc:
-            self.error = "关节订阅中断: {}".format(exc)
-        finally:
-            if ws is not None:
-                try:
-                    ws.close()
-                except Exception:
-                    pass
+            except Exception as exc:
+                self.error = "关节订阅中断: {}".format(exc)
+                time.sleep(0.5)
+            finally:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
 
 
 def max_joint_error(current, target):

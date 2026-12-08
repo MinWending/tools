@@ -168,6 +168,12 @@ def main(argv):
     )
     parser.add_argument(
         "--trajectory", default="std", choices=sorted(motion_common.TRAJECTORY_PRESETS.keys()))
+    parser.add_argument(
+        "--trajectory-style",
+        dest="trajectory_style",
+        default="blend",
+        choices=sorted(motion_common.TRAJECTORY_STYLES.keys()),
+        help="blend=混合 J/L，joint=全关节")
     parser.add_argument("--host-15", default="192.168.71.51")
     parser.add_argument("--host-2", default="192.168.0.161")
     parser.add_argument("--http-port", type=int, default=motion_common.HTTP_PORT)
@@ -183,8 +189,8 @@ def main(argv):
     parser.add_argument(
         "--gen2-line-steps",
         type=int,
-        default=0,
-        help="2 代直线插值步数；0=J/L 交替（默认）")
+        default=None,
+        help="2 代 blend 直线插值步数；默认 0=J/L 交替；>=2 才把直线收成关节（如 4）")
     parser.add_argument(
         "--with-body-waist",
         action="store_true",
@@ -210,7 +216,8 @@ def main(argv):
         if args.speed is None:
             raise RuntimeError("请指定 --speed 或 --session")
         spec = motion_common.build_runtime_spec(
-            args.mode, args.speed, args.scope, args.trajectory)
+            args.mode, args.speed, args.scope, args.trajectory,
+            trajectory_style=args.trajectory_style)
     points_by_part = motion_common.points_by_part(spec)
     parts = tuple(points_by_part.keys())
     speed15 = int(spec.get("speed_15") or spec["speed"])
@@ -238,9 +245,13 @@ def main(argv):
     pair_mode = motion_common.motion_mode(spec)
     pair_force = bool(spec.get("force_control"))
     dispatch_scope = spec.get("dispatch_scope") or spec.get("arm") or "right"
+    traj_style = motion_common.normalize_trajectory_style(
+        spec.get("trajectory_style") or "blend")
     if pair_mode == "nrt":
         scope15 = motion_common.normalize_scope(dispatch_scope)
-        if scope15 in ("full", "dual"):
+        if traj_style == "joint":
+            print("1.5 NRT：全关节路点（与 2 代 joint 会话一致，不密化 MoveL）")
+        elif scope15 in ("full", "dual"):
             print("1.5 {} NRT：保留关节/直线交替（不密化 MoveL）".format(
                 "全身" if scope15 == "full" else "双臂"))
         else:
@@ -249,19 +260,38 @@ def main(argv):
     else:
         print("1.5 {}：保留关节/直线交替（不做 MoveL 密化）".format(
             "力控" if pair_force else "RT"))
-    print("2 代：URDF 重定向，保持关节/直线交替（line_steps={}）".format(
-        int(args.gen2_line_steps)))
+    gen2_line_steps = run_motion.resolve_gen2_line_steps(
+        args.gen2_line_steps, spec, preset)
+    if traj_style == "joint":
+        print("2 代：URDF 胸口对齐；全关节下发")
+    elif gen2_line_steps >= 2:
+        print(
+            "2 代：URDF 胸口对齐，直线段插值收成关节（line_steps={}，显式指定）".format(
+                gen2_line_steps))
+    else:
+        print("2 代：URDF 胸口对齐，保持关节/直线交替（line_steps=0）")
     points15 = {
         part: run_motion.prepare_points_for_15(
             raw_by_part[part], part, preset, pair_mode,
-            dispatch_scope=dispatch_scope)
+            dispatch_scope=dispatch_scope, trajectory_style=traj_style)
         for part in parts
     }
     points2 = {
         part: run_motion.retarget_to_gen2(
-            raw_by_part[part], part, preset, line_steps=args.gen2_line_steps)
+            raw_by_part[part], part, preset, line_steps=gen2_line_steps)
         for part in parts
     }
+    if traj_style == "joint":
+        points2 = {
+            part: (
+                run_motion.finalize_continuous_points(points2[part], part, "2")
+                if part != "body"
+                else points2[part]
+            )
+            for part in parts
+        }
+        motion_common.assert_joint_trajectory_pure(points15, "1.5")
+        motion_common.assert_joint_trajectory_pure(points2, "2 代")
     if motion_common.should_attach_body_waist(spec, args.with_body_waist):
         amp = tuple(args.body_amp_deg)
         waist_n = None
@@ -277,8 +307,9 @@ def main(argv):
         print("躯干：腰 1/2 轴 ±{:.1f}° / ±{:.1f}°，{} 次来回摆（各机以当前姿态为 home）".format(
             amp[0], amp[1], cycles))
     cap_scope = motion_common.waypoint_storage_scope(spec.get("dispatch_scope") or "right")
-    print("--- 下发路点摘要（源: waypoints/captured_{}_{}.json）---".format(
-        cap_scope, preset))
+    wp_src = os.path.basename(
+        motion_common.captured_path(cap_scope, preset, traj_style))
+    print("--- 下发路点摘要（源: waypoints/{}）---".format(wp_src))
     summary_parts = motion_common.motion_record_parts(points15)
     for part in summary_parts:
         run_motion.summarize_waypoints("1.5 {}".format(part), points15[part])
@@ -318,6 +349,11 @@ def main(argv):
         },
     ]
     print("速度 1.5={}%  2={}%".format(speed15, speed2))
+    if traj_style == "joint" and speed15 == speed2:
+        hint = motion_common.suggest_speed_2_joint_match(speed15)
+        print(
+            "提示：两代 50% 不是同一物理速度。1.5 为指令×30 mm/s；2 代为 yaml 上限×比例。"
+            "若 2 代明显更快，可试 --speed-2 {}（约为 1.5 的 27%）".format(hint))
     if align_start:
         print("正式轨迹前：两代各自对齐本机路点 0（胸口轨迹一致、关节角不同）")
     try:

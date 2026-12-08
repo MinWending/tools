@@ -165,6 +165,21 @@
     }
     .charts { display: grid; gap: 10px; }
     .charts.overview img { border-color: #8a9bb8; }
+    .verdict-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 10px 0 14px;
+    }
+    .verdict-card {
+      flex: 1 1 140px;
+      background: #faf8f4;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .verdict-card strong { display: block; font-size: 15px; margin-bottom: 4px; }
     .charts img { width: 100%; background: white; border: 1px solid var(--line); border-radius: 8px; }
     details.joint-detail { margin-top: 8px; }
     details.joint-detail summary { cursor: pointer; color: var(--muted); }
@@ -222,6 +237,12 @@
           <option value="full" selected>全身（双臂+躯干腰 1/2 轴）</option>
         </select>
       </label>
+      <label>轨迹类型
+        <select id="trajectoryStyle">
+          <option value="blend">混合 J/L</option>
+          <option value="joint">全关节</option>
+        </select>
+      </label>
       <label>轨迹幅度（下发用）
         <select id="trajectory">
           <option value="std">标准</option>
@@ -240,8 +261,9 @@
     <p class="note" id="pickNote">点「采集数据」会写入双臂路点 + 躯干当前关节起点（三种幅度默认全采）。下发选「全身」即可双臂与腰 1/2 轴一起动。</p>
     <h2>最新对比</h2>
     <div class="explain">
-      <p>先看总览图：用时、按路径进度的转速、两代转速差。再展开「各关节详情」看每个关节的角度和转速。</p>
-      <p><span class="swatch"></span>实线 1.5 代。<span class="swatch dash"></span>虚线 2 代。文字里的数字越小通常表示更顺、更稳。</p>
+      <p><strong>建议阅读顺序：</strong>① 结论卡片（用时 / jerk / 停稳谁更好）② 用时柱（整段几秒 —— 最直观的快慢）③ 沿路径转速 ④ 同路径谁更快（进阶，见下）。</p>
+      <p><strong>「同路径谁更快」不是快几秒：</strong>横轴是路径完成百分比；纵轴是「走到同一点时，2 代比 1.5 代瞬时转速高多少（°/s）」。在 0 线上方表示 2 代该处转得更快；只看总快慢可以忽略这张图。</p>
+      <p><span class="swatch"></span>实线 1.5 代。<span class="swatch dash"></span>虚线 2 代。jerk、停稳波动：<strong>数值越小越顺、越稳</strong>。</p>
     </div>
     <label>历史记录
       <select id="history"><option value="">最新一条</option></select>
@@ -321,8 +343,19 @@
       block.className = "result";
       var title = document.createElement("h3");
       title.textContent = (record.created || "") + "  " + (record.title || "");
+      var metricsText = record.metrics || "";
+      var verdictRow = document.createElement("div");
+      verdictRow.className = "verdict-row";
+      metricsText.split("\n").forEach(function (line) {
+        var m = /^(速度|平滑|可靠)：(.+)$/.exec(line.trim());
+        if (!m) return;
+        var card = document.createElement("div");
+        card.className = "verdict-card";
+        card.innerHTML = "<strong>" + m[1] + "</strong>" + m[2];
+        verdictRow.appendChild(card);
+      });
       var text = document.createElement("pre");
-      text.textContent = record.metrics || "";
+      text.textContent = metricsText;
       var overview = document.createElement("div");
       overview.className = "charts overview";
       var detailWrap = document.createElement("details");
@@ -342,8 +375,9 @@
         }
       });
       block.appendChild(title);
-      block.appendChild(text);
+      if (verdictRow.children.length) block.appendChild(verdictRow);
       if (overview.children.length) block.appendChild(overview);
+      block.appendChild(text);
       if (detail.children.length) {
         detailWrap.appendChild(summary);
         detailWrap.appendChild(detail);
@@ -352,7 +386,11 @@
       root.appendChild(block);
     }
 
-    var lastCapturedPresets = { right: [], left: [], dual: [], full: [], single: [] };
+    var emptyPresetMap = function () {
+      return { right: [], left: [], dual: [], full: [], single: [] };
+    };
+    var lastCapturedPresetsBlend = emptyPresetMap();
+    var lastCapturedPresetsJoint = emptyPresetMap();
 
     function trajectoryPresetKey(armScope) {
       if (armScope === "full" || armScope === "dual") return "dual";
@@ -360,11 +398,22 @@
       return armScope;
     }
 
-    function presetsForArm(armScope) {
+    function currentTrajectoryStyle() {
+      var el = document.getElementById("trajectoryStyle");
+      return el ? el.value : "blend";
+    }
+
+    function presetBucketForStyle(style) {
+      return style === "joint" ? lastCapturedPresetsJoint : lastCapturedPresetsBlend;
+    }
+
+    function presetsForArm(armScope, style) {
+      var st = style || currentTrajectoryStyle();
       var key = trajectoryPresetKey(armScope);
-      var list = (lastCapturedPresets && lastCapturedPresets[key]) || [];
+      var bucket = presetBucketForStyle(st);
+      var list = (bucket && bucket[key]) || [];
       if (!list.length && (armScope === "right" || armScope === "left")) {
-        list = (lastCapturedPresets && lastCapturedPresets.dual) || [];
+        list = (bucket && bucket.dual) || [];
       }
       return list;
     }
@@ -391,24 +440,46 @@
       return sel.value;
     }
 
-    function trajectoryHintText(capturedPresets, armScope) {
-      if (capturedPresets) {
-        lastCapturedPresets = Object.assign({}, lastCapturedPresets, capturedPresets);
+    function mergePresetMaps(into, from) {
+      if (!from) return;
+      Object.keys(from).forEach(function (k) {
+        if (from[k] && from[k].length) into[k] = from[k];
+      });
+    }
+
+    function applyPresetPayload(data) {
+      if (!data) return;
+      if (data.captured_presets_blend) {
+        mergePresetMaps(lastCapturedPresetsBlend, data.captured_presets_blend);
       }
+      if (data.captured_presets_joint) {
+        mergePresetMaps(lastCapturedPresetsJoint, data.captured_presets_joint);
+      }
+      if (data.captured_presets && !data.captured_presets_blend) {
+        mergePresetMaps(lastCapturedPresetsBlend, data.captured_presets);
+      }
+    }
+
+    function trajectoryHintText(armScope) {
       var cur = presetsForArm(armScope);
-      var right = (capturedPresets && capturedPresets.right) || [];
-      var left = (capturedPresets && capturedPresets.left) || [];
-      var dual = (capturedPresets && capturedPresets.dual) || [];
+      var blend = lastCapturedPresetsBlend;
+      var joint = lastCapturedPresetsJoint;
+      var rightB = (blend && blend.right) || [];
+      var leftB = (blend && blend.left) || [];
+      var dualB = (blend && blend.dual) || [];
+      var jointB = (joint && joint.dual) || [];
       function names(list) {
         if (!list.length) return "无";
         return list.map(function (item) { return item.label; }).join("、");
       }
       var extra = armScope === "full"
-        ? "全身路点来自双臂采集文件；下发时叠加腰 1/2 轴小幅摆动。"
+        ? "全身路点来自双臂采集文件；下发时叠加腰 1/2 轴摆动。"
         : "";
-      return "当前部位可选：" + names(cur)
-        + "。右臂/左臂/双臂已采：" + names(right) + " / " + names(left) + " / " + names(dual)
-        + "。" + extra + " 下发只看本下拉框。";
+      var styleNote = currentTrajectoryStyle() === "joint" ? "（全关节）" : "（混合 J/L）";
+      return "当前类型" + styleNote + "可选幅度：" + names(cur)
+        + "。混合已采：右臂/左臂/双臂 " + names(rightB) + " / " + names(leftB) + " / " + names(dualB)
+        + "；全关节 " + names(jointB) + "。"
+        + extra + " 类型与幅度以本页下拉为准。";
     }
 
     function syncTrajectoryAfterCapture() {
@@ -426,15 +497,12 @@
       if (list.length) select.value = list[0].id;
     }
 
-    function renderTrajectorySelect(capturedPresets, armScope, keepUserSelection) {
+    function renderTrajectorySelect(armScope, keepUserSelection) {
       var select = document.getElementById("trajectory");
       var previous = select.value;
       var list = presetsForArm(armScope);
-      if (!list.length && capturedPresets) {
-        list = (capturedPresets.dual) || [];
-      }
       var hint = document.getElementById("trajectoryHint");
-      if (hint) hint.textContent = trajectoryHintText(capturedPresets, armScope);
+      if (hint) hint.textContent = trajectoryHintText(armScope);
       select.innerHTML = "";
       select.disabled = false;
       if (!list.length) {
@@ -487,6 +555,7 @@
         speed2: Number(document.getElementById("speed2").value),
         arm: arm,
         trajectory: traj,
+        trajectory_style: currentTrajectoryStyle(),
         target: target,
         host15: addr.host15,
         host2: addr.host2
@@ -553,13 +622,8 @@
     }
 
     function applyWaypointState(data, keepUserSelection) {
-      if (data && data.captured_presets) {
-        lastCapturedPresets = data.captured_presets;
-      }
-      renderTrajectorySelect(
-        data && data.captured_presets,
-        document.getElementById("arm").value,
-        keepUserSelection !== false);
+      applyPresetPayload(data);
+      renderTrajectorySelect(document.getElementById("arm").value, keepUserSelection !== false);
     }
 
     function refresh() {
@@ -568,14 +632,14 @@
         renderStaleServerBanner(data);
         renderJob(data.job);
         renderHistory(data.history || []);
-        if (data.captured_presets) {
+        if (data.captured_presets_blend || data.captured_presets_joint || data.captured_presets) {
           applyWaypointState(data);
         } else {
           fetch("/api/waypoints").then(function (r) { return r.ok ? r.json() : null; }).then(function (wp) {
-            if (wp && wp.captured_presets) applyWaypointState(wp);
-            else renderTrajectorySelect({}, document.getElementById("arm").value);
+            if (wp) applyWaypointState(wp);
+            else renderTrajectorySelect(document.getElementById("arm").value);
           }).catch(function () {
-            renderTrajectorySelect({}, document.getElementById("arm").value);
+            renderTrajectorySelect(document.getElementById("arm").value);
           });
         }
         var selected = document.getElementById("history").value;
@@ -591,7 +655,7 @@
         document.getElementById("error").textContent = apiDownMessage();
         setButtonsDisabled(busy);
         fetch("/api/waypoints").then(function (r) { return r.ok ? r.json() : null; }).then(function (wp) {
-          if (wp && wp.captured_presets) applyWaypointState(wp);
+          if (wp) applyWaypointState(wp);
         }).catch(function () {});
       });
     }
@@ -615,7 +679,11 @@
       showRecord(document.getElementById("history").value);
     };
     document.getElementById("arm").onchange = function () {
-      applyWaypointState({ captured_presets: lastCapturedPresets }, true);
+      renderTrajectorySelect(document.getElementById("arm").value, true);
+    };
+    document.getElementById("trajectoryStyle").onchange = function () {
+      document.getElementById("error").textContent = "";
+      renderTrajectorySelect(document.getElementById("arm").value, true);
     };
     document.getElementById("trajectory").onchange = function () {
       document.getElementById("error").textContent = "";
