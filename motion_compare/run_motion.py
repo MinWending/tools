@@ -1017,6 +1017,11 @@ def main(argv):
         action="store_true",
         help="躯干 /joint_states 不可用时：仍下发腰摆，只录左/右臂（CSV 无 body 列）",
     )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="录制输出目录（默认 runs/<session>/<generation>；同代模式对比用 modecmp/…）",
+    )
     args = parser.parse_args(argv)
     align_start = not args.no_align_start
 
@@ -1222,7 +1227,10 @@ def main(argv):
         if extra and "body" in stayed:
             hint += " " + extra
         raise RuntimeError(hint)
-    directory = os.path.join(motion_common.runs_dir(session_name), generation)
+    if args.output_dir:
+        directory = os.path.abspath(args.output_dir)
+    else:
+        directory = os.path.join(motion_common.runs_dir(session_name), generation)
     csv_path = write_run(
         directory, generation, speed, args.host, task_id, trimmed, sent_spec, record_parts)
     duration = trimmed[-1][0] - trimmed[0][0] if len(trimmed) >= 2 else 0.0

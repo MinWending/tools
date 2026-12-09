@@ -9,6 +9,7 @@ import copy
 import json
 import math
 import os
+import shutil
 import threading
 import time
 import urllib.error
@@ -16,6 +17,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNS_DIR = os.path.join(ROOT, "runs")
+MODECMP_DIR = os.path.join(ROOT, "modecmp")
 WAYPOINTS_DIR = os.path.join(ROOT, "waypoints")
 PROFILE_PATHS = {
     "right": os.path.join(WAYPOINTS_DIR, "profile_single.json"),
@@ -53,6 +55,13 @@ TRAJECTORY_STYLES = {
 SESSION_RE = __import__("re").compile(
     r"^(nrt|rt|fc)_(single|right|left|dual|full)"
     r"(?:_(std|lg|xl))?(?:_(joint))?_speed(\d+)(?:-(\d+))?$")
+TRAJECTORY_KEY_RE = __import__("re").compile(
+    r"^(single|right|left|dual|full)"
+    r"(?:_(std|lg|xl))?(?:_(joint))?_speed(\d+)(?:-(\d+))?$")
+MOTION_MODES = ("nrt", "rt", "fc")
+MODE_LABELS = {"nrt": "NRT", "rt": "高频", "fc": "力控"}
+MODE_COLORS = {"nrt": "#1f6b5a", "rt": "#2458a8", "fc": "#8a3048"}
+MODE_DASH = {"nrt": False, "rt": True, "fc": False}
 
 
 def normalize_scope(arm_scope):
@@ -218,6 +227,74 @@ def parse_session(session_name):
     speed_2 = int(match.group(6)) if match.group(6) else speed_15
     style = "joint" if style_token == "joint" else "blend"
     return mode, scope, speed_15, preset, speed_2, style
+
+
+def trajectory_key(arm_scope, preset="std", trajectory_style="blend", speed_15=50, speed_2=None):
+    """同一条轨迹的键（不含 nrt/rt/fc），用于 modecmp 目录。"""
+    scope = normalize_scope(arm_scope)
+    token = session_scope_token(scope)
+    preset = normalize_preset(preset)
+    style = normalize_trajectory_style(trajectory_style)
+    speed_15 = _check_speed(speed_15)
+    speed_2 = _check_speed(speed_2) if speed_2 is not None else speed_15
+    tokens = [token]
+    if preset != "std":
+        tokens.append(preset)
+    if style == "joint":
+        tokens.append("joint")
+    key = "{}_speed{}".format("_".join(tokens), speed_15)
+    if speed_2 != speed_15:
+        key += "-{}".format(speed_2)
+    return key
+
+
+def parse_trajectory_key(key):
+    match = TRAJECTORY_KEY_RE.match(str(key or "").strip())
+    if not match:
+        raise ValueError(
+            "轨迹键格式应为 single_speed50、dual_joint_speed50、dual_lg_speed50-30 等：{}".format(key))
+    scope_token = match.group(1)
+    preset = match.group(2) or "std"
+    style_token = match.group(3)
+    speed_15 = int(match.group(4))
+    speed_2 = int(match.group(5)) if match.group(5) else speed_15
+    style = "joint" if style_token == "joint" else "blend"
+    scope = normalize_scope(scope_token)
+    return scope, preset, speed_15, speed_2, style
+
+
+def trajectory_key_from_session(session_name):
+    _mode, scope, speed_15, preset, speed_2, style = parse_session(session_name)
+    return trajectory_key(scope, preset, style, speed_15, speed_2)
+
+
+def trajectory_compare_title(trajectory_key, generation):
+    scope, preset, speed_15, speed_2, style = parse_trajectory_key(trajectory_key)
+    gen = normalize_generation(generation)
+    where = DISPATCH_SCOPE_LABELS.get(scope, scope)
+    amp = ""
+    if preset != "std":
+        amp += " {}".format(TRAJECTORY_PRESETS[preset]["label"])
+    if style == "joint":
+        amp += " 关节轨迹"
+    if gen == "2" and speed_2 != speed_15:
+        speed_note = "1.5={}% 2={}%".format(speed_15, speed_2)
+    elif gen == "2":
+        speed_note = "2代 {}%".format(speed_2)
+    else:
+        speed_note = "1.5代 {}%".format(speed_15)
+    return "{} · {}{} · NRT/高频/力控".format(where, speed_note, amp)
+
+
+def modecmp_bundle_dir(trajectory_key, generation):
+    return os.path.join(MODECMP_DIR, trajectory_key, normalize_generation(generation))
+
+
+def modecmp_run_dir(trajectory_key, generation, mode):
+    mode = str(mode or "nrt").strip().lower()
+    if mode not in MOTION_MODES:
+        raise ValueError("模式只能是 nrt、rt、fc")
+    return os.path.join(modecmp_bundle_dir(trajectory_key, generation), mode)
 
 
 def speed_for_generation(spec, generation):
@@ -529,6 +606,38 @@ def build_runtime_spec(
     spec["title"] = session_title(
         mode, speed_15, scope, bool(spec.get("force_control")), preset, speed_2, style)
     return spec
+
+
+def build_spec_for_trajectory(trajectory_key, mode):
+    scope, preset, speed_15, speed_2, style = parse_trajectory_key(trajectory_key)
+    return build_runtime_spec(mode, speed_15, scope, preset, speed_2, style)
+
+
+def sync_modecmp_from_runs(trajectory_key, generation, modes=None):
+    """若 modecmp 缺 CSV 但 runs/<session> 已有，复制到 modecmp（修 output-dir 遗漏时的回填）。"""
+    generation = normalize_generation(generation)
+    mode_list = list(modes or MOTION_MODES)
+    imported = []
+    for mode in mode_list:
+        dest_dir = modecmp_run_dir(trajectory_key, generation, mode)
+        dest_csv = os.path.join(dest_dir, "joints.csv")
+        if os.path.isfile(dest_csv):
+            continue
+        try:
+            spec = build_spec_for_trajectory(trajectory_key, mode)
+        except Exception:
+            continue
+        src_dir = os.path.join(runs_dir(spec["session"]), generation)
+        src_csv = os.path.join(src_dir, "joints.csv")
+        if not os.path.isfile(src_csv):
+            continue
+        os.makedirs(dest_dir, exist_ok=True)
+        for name in ("joints.csv", "meta.json", "waypoints.json"):
+            src_path = os.path.join(src_dir, name)
+            if os.path.isfile(src_path):
+                shutil.copy2(src_path, os.path.join(dest_dir, name))
+        imported.append(mode)
+    return imported
 
 
 def spec_from_session(session_name):

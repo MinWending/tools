@@ -14,6 +14,9 @@
       --gen15: #1f6b5a;
       --gen2: #2a4f86;
       --both: #3d3428;
+      --mode-nrt: #1f6b5a;
+      --mode-rt: #2458a8;
+      --mode-fc: #8a3048;
     }
     * { box-sizing: border-box; }
     body {
@@ -107,6 +110,43 @@
     button.g15 { background: var(--gen15); }
     button.g2 { background: var(--gen2); }
     button.both { background: var(--both); }
+    button.modecmp { background: #5c3d6e; }
+    button.modecmp-plot { background: #4a5568; }
+    button.archive { background: #6b5a2a; }
+    .section-gap { margin-top: 28px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .curve-compare-bundle h2 { margin-bottom: 6px; }
+    .compare-block {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px 16px;
+      margin-bottom: 22px;
+    }
+    .compare-block h3.block-title {
+      margin: 0 0 8px;
+      font-size: 17px;
+      font-weight: 650;
+    }
+    .compare-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+      margin: 10px 0 8px;
+    }
+    .compare-toolbar label { min-width: 200px; }
+    .compare-toolbar .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .compare-toolbar .btn-row button { min-width: 140px; }
+    .archive-hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    .mode-legend .swatch-rt { border-top-style: dashed; }
     .log {
       background: #221e1a;
       color: #f3ecdf;
@@ -164,7 +204,22 @@
       font: 13px/1.45 Consolas, monospace;
     }
     .charts { display: grid; gap: 10px; }
+    .charts.overview.snapshot-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .charts.overview.snapshot-grid img {
+      width: 100%;
+      max-height: 36vh;
+      object-fit: contain;
+    }
     .charts.overview img { border-color: #8a9bb8; }
+    .result h3.record-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 8px;
+      color: var(--muted);
+    }
     .verdict-row {
       display: flex;
       flex-wrap: wrap;
@@ -259,16 +314,57 @@
       </div>
     </div>
     <p class="note" id="pickNote">点「采集数据」会写入双臂路点 + 躯干当前关节起点（三种幅度默认全采）。下发选「全身」即可双臂与腰 1/2 轴一起动。</p>
-    <h2>最新对比</h2>
-    <div class="explain">
-      <p><strong>建议阅读顺序：</strong>① 结论卡片（用时 / jerk / 停稳谁更好）② 用时柱（整段几秒 —— 最直观的快慢）③ 沿路径转速 ④ 同路径谁更快（进阶，见下）。</p>
-      <p><strong>「同路径谁更快」不是快几秒：</strong>横轴是路径完成百分比；纵轴是「走到同一点时，2 代比 1.5 代瞬时转速高多少（°/s）」。在 0 线上方表示 2 代该处转得更快；只看总快慢可以忽略这张图。</p>
-      <p><span class="swatch"></span>实线 1.5 代。<span class="swatch dash"></span>虚线 2 代。jerk、停稳波动：<strong>数值越小越顺、越稳</strong>。</p>
+
+    <div class="section-gap curve-compare-bundle">
+      <h2>曲线对比与归档</h2>
+      <p class="note">主图按 2×2 排布（位置 / 速度 / 偏差或结论 / 用时），便于整段截图。拍好视频后点「保存归档」写入 history 目录，再把视频文件拷进同一文件夹即可。</p>
+
+      <section class="compare-block">
+        <h3 class="block-title">同代模式（NRT / 高频 / 力控）</h3>
+        <p class="note">在同一台机器人、同一条轨迹上依次跑三种模式。与上方「运动模式」下拉无关。</p>
+        <p class="note mode-legend">
+          <span class="swatch" style="border-color:var(--mode-nrt)"></span>NRT
+          <span class="swatch dash swatch-rt" style="border-color:var(--mode-rt);margin-left:12px"></span>高频
+          <span class="swatch" style="border-color:var(--mode-fc);margin-left:12px"></span>力控
+        </p>
+        <div class="compare-toolbar">
+          <label>对比哪一代
+            <select id="modecmpGeneration">
+              <option value="1.5">1.5 代</option>
+              <option value="2">2 代</option>
+            </select>
+          </label>
+          <div class="btn-row">
+            <button class="modecmp" id="runModecmp" type="button">三连跑并出图</button>
+            <button class="modecmp-plot" id="modecmpPlotOnly" type="button">只出图</button>
+            <button class="archive" id="saveModecmpArchive" type="button">保存归档</button>
+          </div>
+        </div>
+        <p class="archive-hint" id="modecmpArchiveHint">归档目录：tools/motion_compare/history_modecmp/</p>
+        <label>同代历史
+          <select id="historyModecmp"><option value="">最新一条</option></select>
+        </label>
+        <div class="results" id="resultsModecmp"></div>
+      </section>
+
+      <section class="compare-block">
+        <h3 class="block-title">两代对比（1.5 代 vs 2 代）</h3>
+        <p class="note">
+          <span class="swatch"></span>绿实线 1.5 代。
+          <span class="swatch dash"></span>蓝虚线 2 代。按上方「运动模式」与速度跑完两台后存档。
+        </p>
+        <div class="compare-toolbar">
+          <div class="btn-row">
+            <button class="archive" id="saveGenArchive" type="button">保存归档</button>
+          </div>
+        </div>
+        <p class="archive-hint" id="genArchiveHint">归档目录：tools/motion_compare/history/</p>
+        <label>两代历史
+          <select id="history"><option value="">最新一条</option></select>
+        </label>
+        <div class="results" id="results"></div>
+      </section>
     </div>
-    <label>历史记录
-      <select id="history"><option value="">最新一条</option></select>
-    </label>
-    <div class="results" id="results"></div>
   </main>
   <script>
     var busy = false;
@@ -276,6 +372,9 @@
     var imageStamp = 0;
     var shownId = "";
     var historyStamp = "";
+    var shownModecmpId = "";
+    var historyModecmpStamp = "";
+    var imageModecmpStamp = 0;
     var serverOk = true;
 
     function apiDownMessage(err) {
@@ -294,6 +393,14 @@
       document.getElementById("run15").disabled = disabled;
       document.getElementById("run2").disabled = disabled;
       document.getElementById("runBoth").disabled = disabled;
+      var rm = document.getElementById("runModecmp");
+      var mp = document.getElementById("modecmpPlotOnly");
+      var sm = document.getElementById("saveModecmpArchive");
+      var sg = document.getElementById("saveGenArchive");
+      if (rm) rm.disabled = disabled;
+      if (mp) mp.disabled = disabled;
+      if (sm) sm.disabled = disabled;
+      if (sg) sg.disabled = disabled;
     }
 
     function setServerOk(ok) {
@@ -332,58 +439,271 @@
       });
     }
 
+    function mainChartOrder(name) {
+      if (name.indexOf("compare_position") >= 0) return 0;
+      if (name.indexOf("compare_velocity") >= 0) return 1;
+      if (name.indexOf("overview_deviation") >= 0) return 2;
+      if (name.indexOf("overview_scorecard") >= 0) return 2;
+      if (name.indexOf("overview_duration") >= 0) return 3;
+      return 9;
+    }
+
+    function isModecmpMainChart(name) {
+      return name.indexOf("modes_compare_") === 0
+        || name.indexOf("overview_duration") === 0
+        || name.indexOf("overview_deviation_") === 0;
+    }
+
+    function isGenMainChart(name) {
+      return name.indexOf("gens_compare_") === 0
+        || name.indexOf("overview_scorecard") === 0
+        || name.indexOf("overview_duration") === 0;
+    }
+
+    function isGenDetailChart(name) {
+      if (name.indexOf("detail_") === 0) return true;
+      if (name.indexOf("overview_progress_") === 0) return true;
+      if (name.indexOf("overview_delta_") === 0) return true;
+      return /^(left|right|body)_(position|velocity)\.svg$/.test(name);
+    }
+
     function renderRecord(record) {
       var root = document.getElementById("results");
       root.innerHTML = "";
       if (!record) {
-        root.innerHTML = "<p class='note'>还没有新的对比。选好场景跑完一次，结果会出现在这里。</p>";
+        root.innerHTML = "<p class='note'>还没有两代对比。跑完 1.5 / 2 代或「两台一起」后结果会出现在这里。</p>";
         return;
       }
       var block = document.createElement("section");
       block.className = "result";
       var title = document.createElement("h3");
+      title.className = "record-title";
       title.textContent = (record.created || "") + "  " + (record.title || "");
       var metricsText = record.metrics || "";
-      var verdictRow = document.createElement("div");
-      verdictRow.className = "verdict-row";
-      metricsText.split("\n").forEach(function (line) {
-        var m = /^(速度|平滑|可靠)：(.+)$/.exec(line.trim());
-        if (!m) return;
-        var card = document.createElement("div");
-        card.className = "verdict-card";
-        card.innerHTML = "<strong>" + m[1] + "</strong>" + m[2];
-        verdictRow.appendChild(card);
-      });
       var text = document.createElement("pre");
       text.textContent = metricsText;
       var overview = document.createElement("div");
-      overview.className = "charts overview";
+      overview.className = "charts overview snapshot-grid";
+      var metricsWrap = document.createElement("details");
+      metricsWrap.className = "joint-detail";
+      var metricsSummary = document.createElement("summary");
+      metricsSummary.textContent = "文字指标（metrics.txt）";
       var detailWrap = document.createElement("details");
       detailWrap.className = "joint-detail";
       var summary = document.createElement("summary");
-      summary.textContent = "各关节详情（角度 / 转速）";
+      summary.textContent = "附录（沿路径转速 / 分关节）";
       var detail = document.createElement("div");
       detail.className = "charts";
-      (record.images || []).forEach(function (image) {
+      var detailNames = record.images_detail || [];
+      function pushGenImage(image, target) {
         var img = document.createElement("img");
         img.alt = (record.title || "") + " " + image.name;
         img.src = image.url + "?t=" + imageStamp;
-        if (image.name.indexOf("overview_") === 0) {
-          overview.appendChild(img);
-        } else {
-          detail.appendChild(img);
+        target.appendChild(img);
+      }
+      var mainList = (record.images || []).filter(function (image) {
+        var name = image.name || "";
+        return isGenMainChart(name) || (!isGenDetailChart(name) && name.indexOf("overview_") === 0);
+      });
+      mainList.sort(function (a, b) {
+        return mainChartOrder(a.name || "") - mainChartOrder(b.name || "");
+      });
+      mainList.forEach(function (image) { pushGenImage(image, overview); });
+      detailNames.forEach(function (name) {
+        pushGenImage({name: name, url: "/history/" + record.id + "/" + name}, detail);
+      });
+      (record.images || []).forEach(function (image) {
+        var name = image.name || "";
+        if (isGenDetailChart(name)) {
+          pushGenImage(image, detail);
         }
       });
       block.appendChild(title);
-      if (verdictRow.children.length) block.appendChild(verdictRow);
       if (overview.children.length) block.appendChild(overview);
-      block.appendChild(text);
+      metricsWrap.appendChild(metricsSummary);
+      metricsWrap.appendChild(text);
+      block.appendChild(metricsWrap);
       if (detail.children.length) {
         detailWrap.appendChild(summary);
         detailWrap.appendChild(detail);
         block.appendChild(detailWrap);
       }
       root.appendChild(block);
+    }
+
+    function renderModecmpRecord(record) {
+      var root = document.getElementById("resultsModecmp");
+      if (!root) return;
+      root.innerHTML = "";
+      if (!record) {
+        root.innerHTML = "<p class='note'>还没有同代模式对比。点「三连跑并出图」后结果会出现在这里。</p>";
+        return;
+      }
+      var block = document.createElement("section");
+      block.className = "result";
+      var title = document.createElement("h3");
+      title.className = "record-title";
+      title.textContent = (record.created || "") + "  " + (record.title || "");
+      var text = document.createElement("pre");
+      text.textContent = record.metrics || "";
+      var overview = document.createElement("div");
+      overview.className = "charts overview snapshot-grid";
+      var metricsWrap = document.createElement("details");
+      metricsWrap.className = "joint-detail";
+      var metricsSummary = document.createElement("summary");
+      metricsSummary.textContent = "文字指标（metrics.txt）";
+      var detailWrap = document.createElement("details");
+      detailWrap.className = "joint-detail";
+      var summary = document.createElement("summary");
+      summary.textContent = "分关节附录（可选展开）";
+      var detail = document.createElement("div");
+      detail.className = "charts";
+      var detailNames = record.images_detail || [];
+      function pushImage(image, target) {
+        var img = document.createElement("img");
+        img.alt = (record.title || "") + " " + image.name;
+        img.src = image.url + "?t=" + imageModecmpStamp;
+        target.appendChild(img);
+      }
+      var mainList = (record.images || []).filter(function (image) {
+        return isModecmpMainChart(image.name || "");
+      });
+      mainList.sort(function (a, b) {
+        return mainChartOrder(a.name || "") - mainChartOrder(b.name || "");
+      });
+      mainList.forEach(function (image) { pushImage(image, overview); });
+      detailNames.forEach(function (name) {
+        pushImage({name: name, url: "/modecmp_history/" + record.id + "/" + name}, detail);
+      });
+      (record.images || []).forEach(function (image) {
+        var name = image.name || "";
+        if (name.indexOf("detail_") === 0) {
+          pushImage(image, detail);
+        }
+      });
+      block.appendChild(title);
+      if (overview.children.length) block.appendChild(overview);
+      metricsWrap.appendChild(metricsSummary);
+      metricsWrap.appendChild(text);
+      block.appendChild(metricsWrap);
+      if (detail.children.length) {
+        detailWrap.appendChild(summary);
+        detailWrap.appendChild(detail);
+        block.appendChild(detailWrap);
+      }
+      root.appendChild(block);
+    }
+
+    function renderModecmpHistory(items) {
+      var select = document.getElementById("historyModecmp");
+      if (!select) return;
+      var stamp = JSON.stringify(items || []);
+      if (stamp === historyModecmpStamp) return;
+      historyModecmpStamp = stamp;
+      var current = select.value;
+      select.innerHTML = "";
+      var latest = document.createElement("option");
+      latest.value = "";
+      latest.textContent = items && items.length ? "最新一条" : "还没有记录";
+      select.appendChild(latest);
+      (items || []).forEach(function (item) {
+        var option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.created + "  " + item.title;
+        select.appendChild(option);
+      });
+      select.value = current && [].some.call(select.options, function (option) {
+        return option.value === current;
+      }) ? current : "";
+    }
+
+    function selectedModecmpModes() {
+      return ["nrt", "rt", "fc"];
+    }
+
+    function motionFormPayload() {
+      var addr = hosts();
+      return {
+        mode: document.getElementById("mode").value,
+        speed15: Number(document.getElementById("speed15").value),
+        speed2: Number(document.getElementById("speed2").value),
+        arm: document.getElementById("arm").value,
+        trajectory: resolvedTrajectory(),
+        trajectory_style: currentTrajectoryStyle(),
+        host15: addr.host15,
+        host2: addr.host2
+      };
+    }
+
+    function saveGenArchive() {
+      post("/api/save_archive_gen", motionFormPayload()).then(function (data) {
+        imageStamp = Date.now();
+        if (data.folder) {
+          document.getElementById("genArchiveHint").textContent =
+            "已归档：" + data.folder + "（可把视频拷入该文件夹）";
+        }
+        document.getElementById("history").value = "";
+        return refresh();
+      });
+    }
+
+    function saveModecmpArchive() {
+      var payload = motionFormPayload();
+      payload.generation = document.getElementById("modecmpGeneration").value;
+      payload.modes = selectedModecmpModes();
+      post("/api/save_archive_modecmp", payload).then(function (data) {
+        imageModecmpStamp = Date.now();
+        if (data.folder) {
+          document.getElementById("modecmpArchiveHint").textContent =
+            "已归档：" + data.folder + "（可把视频拷入该文件夹）";
+        }
+        document.getElementById("historyModecmp").value = "";
+        return refresh();
+      });
+    }
+
+    function runModeCompare(plotOnly) {
+      var traj = resolvedTrajectory();
+      var arm = document.getElementById("arm").value;
+      var list = presetsForArm(arm);
+      if (!plotOnly) {
+        if (!list.length) {
+          document.getElementById("error").textContent =
+            "还没有路点，请先点上方「采集数据」。";
+          return;
+        }
+        if (!list.some(function (item) { return item.id === traj; })) {
+          document.getElementById("error").textContent =
+            "还没有「" + traj + "」幅度，请先采集或改选已有幅度。";
+          return;
+        }
+      }
+      var modes = selectedModecmpModes();
+      var addr = hosts();
+      var gen = document.getElementById("modecmpGeneration").value;
+      post("/api/run_mode_compare", {
+        generation: gen,
+        speed15: Number(document.getElementById("speed15").value),
+        speed2: Number(document.getElementById("speed2").value),
+        arm: arm,
+        trajectory: traj,
+        trajectory_style: currentTrajectoryStyle(),
+        host15: addr.host15,
+        host2: addr.host2,
+        modes: modes,
+        plot_only: !!plotOnly
+      }).then(refresh);
+    }
+
+    function showModecmpRecord(id) {
+      var url = id ? ("/api/modecmp_record?id=" + encodeURIComponent(id)) : "/api/modecmp_record";
+      return fetch(url).then(function (response) { return response.json(); }).then(function (data) {
+        if (!data.ok) throw new Error(data.error || "读不到记录");
+        shownModecmpId = id || (data.record && data.record.id) || "";
+        renderModecmpRecord(data.record);
+      }).catch(function (error) {
+        document.getElementById("error").textContent = error.message;
+      });
     }
 
     var emptyPresetMap = function () {
@@ -529,7 +849,7 @@
     }
 
     function renderStaleServerBanner(data) {
-      if (!data || data.api_version >= 2) return;
+      if (!data || data.api_version >= 3) return;
       document.getElementById("error").textContent =
         "测试页服务版本较旧，请关闭 MotionCompare 黑窗口后重新运行「启动测试页.bat」，再 Ctrl+F5 刷新。";
     }
@@ -618,6 +938,12 @@
               "采集结束。已在「轨迹幅度」里选中刚采的第一种（可改）。确认部位与采集一致后再运行。";
           });
         }
+        if (job && job.name && job.name.indexOf("同代") >= 0) {
+          imageModecmpStamp = Date.now();
+          document.getElementById("historyModecmp").value = "";
+          shownModecmpId = "";
+          historyModecmpStamp = "";
+        }
       }
     }
 
@@ -632,6 +958,7 @@
         renderStaleServerBanner(data);
         renderJob(data.job);
         renderHistory(data.history || []);
+        renderModecmpHistory(data.modecmp_history || []);
         if (data.captured_presets_blend || data.captured_presets_joint || data.captured_presets) {
           applyWaypointState(data);
         } else {
@@ -648,6 +975,17 @@
           if (latestId !== shownId || !document.getElementById("results").children.length) {
             shownId = latestId || "";
             renderRecord(data.latest);
+          }
+        }
+        var msel = document.getElementById("historyModecmp");
+        if (msel) {
+          var mselected = msel.value;
+          if (!mselected) {
+            var mlatestId = data.modecmp_latest && data.modecmp_latest.id;
+            if (mlatestId !== shownModecmpId || !document.getElementById("resultsModecmp").children.length) {
+              shownModecmpId = mlatestId || "";
+              renderModecmpRecord(data.modecmp_latest);
+            }
           }
         }
       }).catch(function () {
@@ -669,6 +1007,18 @@
     document.getElementById("run15").onclick = function () { runSelected("1.5"); };
     document.getElementById("run2").onclick = function () { runSelected("2"); };
     document.getElementById("runBoth").onclick = function () { runSelected("both"); };
+    document.getElementById("runModecmp").onclick = function () {
+      if (!window.confirm(
+          "将在所选一代上依次跑勾选的模式（同轨迹），用时较长。确认机器人已上电并就位？")) return;
+      runModeCompare(false);
+    };
+    document.getElementById("modecmpPlotOnly").onclick = function () { runModeCompare(true); };
+    document.getElementById("saveModecmpArchive").onclick = saveModecmpArchive;
+    document.getElementById("saveGenArchive").onclick = saveGenArchive;
+    document.getElementById("historyModecmp").onchange = function () {
+      imageModecmpStamp = Date.now();
+      showModecmpRecord(document.getElementById("historyModecmp").value);
+    };
     document.getElementById("estopBoth").onclick = function () {
       if (!window.confirm("对 1.5 代和 2 代同时下发软件急停？")) return;
       var addr = hosts();

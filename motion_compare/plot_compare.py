@@ -91,6 +91,201 @@ def part_window(run, part):
     }
 
 
+def part_window_motion(run, part):
+    """曲线对比用窗口：优先停稳段；否则退回首超阈～末次显著运动（与同代模式对比一致）。"""
+    window = part_window(run, part)
+    if window is not None:
+        return window
+    times = run.get("t") or []
+    samples = run.get(part)
+    if samples is None or len(times) < 2:
+        return None
+    speed = joint_speed(times, samples)
+    start = None
+    for index, value in enumerate(speed):
+        if value > V_ON:
+            start = index
+            break
+    if start is None:
+        return None
+    end = len(speed) - 1
+    for index in range(len(speed) - 1, start, -1):
+        if speed[index] > V_OFF:
+            end = index
+            break
+    if end <= start:
+        end = min(start + 1, len(times) - 1)
+    return {
+        "t0": times[start],
+        "t1": times[end],
+        "duration": times[end] - times[start],
+        "times": times[start:end + 1],
+        "samples": samples[start:end + 1],
+    }
+
+
+def interpolate_at_time(xs, ys, t):
+    if not xs:
+        return None
+    if t <= xs[0]:
+        return ys[0]
+    if t >= xs[-1]:
+        return ys[-1]
+    for index in range(1, len(xs)):
+        if xs[index] >= t:
+            span = xs[index] - xs[index - 1]
+            if span <= 1e-9:
+                return ys[index]
+            ratio = (t - xs[index - 1]) / span
+            return ys[index - 1] * (1.0 - ratio) + ys[index] * ratio
+    return ys[-1]
+
+
+def cumulative_path_time(window):
+    times = window["times"]
+    samples = window["samples"]
+    t0 = times[0]
+    xs = [times[i] - t0 for i in range(len(times))]
+    ys = [0.0]
+    for index in range(1, len(samples)):
+        dist_sq = 0.0
+        for prev, curr in zip(samples[index - 1], samples[index]):
+            delta = curr - prev
+            dist_sq += delta * delta
+        ys.append(ys[-1] + math.sqrt(dist_sq))
+    ys = [value * RAD_TO_DEG for value in ys]
+    return xs, ys
+
+
+def peak_speed_time(window):
+    times = window["times"]
+    samples = window["samples"]
+    t0 = times[0]
+    xs = [times[i] - t0 for i in range(len(times))]
+    matrix = joint_speed_matrix(times, samples)
+    ys = [max(row) * RAD_TO_DEG if row else 0.0 for row in matrix]
+    return xs, ys
+
+
+def lines_two_gens_same_time(runs, part, kind, grid_n=280):
+    """同一横轴时间 (s)，两代各一条线。"""
+    raw = {}
+    max_t = 0.0
+    for generation in GENERATIONS:
+        run = runs.get(generation)
+        if run is None or part not in run:
+            continue
+        window = part_window_motion(run, part)
+        if window is None:
+            continue
+        if kind == "position_path":
+            xs, ys = cumulative_path_time(window)
+        else:
+            xs, ys = peak_speed_time(window)
+        if len(xs) < 2:
+            continue
+        raw[generation] = (xs, ys)
+        max_t = max(max_t, xs[-1])
+    if not raw:
+        return []
+    if max_t <= 1e-6:
+        grid = [0.0]
+    else:
+        grid = [max_t * index / float(grid_n - 1) for index in range(grid_n)]
+    lines = []
+    for generation in GENERATIONS:
+        if generation not in raw:
+            continue
+        xs, ys = raw[generation]
+        interp = []
+        for tick in grid:
+            value = interpolate_at_time(xs, ys, tick)
+            interp.append(0.0 if value is None else value)
+        lines.append({
+            "name": "1.5 代" if generation == "1.5" else "2 代",
+            "color": GEN_COLOR[generation],
+            "dash": generation == "2",
+            "xs": grid,
+            "ys": interp,
+        })
+    return lines
+
+
+def is_gen_main_chart(name):
+    return (
+        name.startswith("gens_compare_position_")
+        or name.startswith("gens_compare_velocity_")
+        or name.startswith("overview_scorecard")
+        or name.startswith("overview_duration")
+    )
+
+
+def gen_chart_sort_key(path):
+    name = os.path.basename(path)
+    if name.startswith("gens_compare_position_"):
+        return (0, name)
+    if name.startswith("gens_compare_velocity_"):
+        return (1, name)
+    if name.startswith("overview_scorecard"):
+        return (2, name)
+    if name.startswith("overview_duration"):
+        return (3, name)
+    return (9, name)
+
+
+def record_parts_from_runs(runs_dir, runs):
+    """只画 meta.json 里声明的部件，避免右臂任务却展示全身。"""
+    parts = []
+    seen = set()
+    for generation in GENERATIONS:
+        meta_path = os.path.join(runs_dir, generation, "meta.json")
+        if not os.path.isfile(meta_path):
+            continue
+        try:
+            with open(meta_path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        for part in meta.get("parts") or []:
+            if part in motion_common.PARTS and part not in seen:
+                seen.add(part)
+                parts.append(part)
+    if parts:
+        return parts
+    return active_parts(runs)
+
+
+def write_gen_main_charts(out_dir, runs, parts, title):
+    """主对比：位置/速度各一张图，统一时间轴，实线 1.5、虚线 2 代。"""
+    written = []
+    cap_base = "同一开始时刻起算的时间 (s)。绿实线 1.5 代，蓝虚线 2 代。"
+    for part in parts:
+        plabel = PART_LABEL[part]
+        pos_lines = lines_two_gens_same_time(runs, part, "position_path")
+        if len(pos_lines) >= 1:
+            path = os.path.join(out_dir, "gens_compare_position_{}.svg".format(part))
+            if write_svg(
+                    path,
+                    title + " · " + plabel + " · 位置对比（单图双线）",
+                    "关节空间累计位移 (°)",
+                    pos_lines,
+                    xlabel="时间 (s)",
+                    caption=cap_base + " 纵轴为沿该臂关节轨迹已走过的角度弧长。"):
+                written.append(path)
+        vel_lines = lines_two_gens_same_time(runs, part, "velocity_peak")
+        if len(vel_lines) >= 1:
+            path = os.path.join(out_dir, "gens_compare_velocity_{}.svg".format(part))
+            if write_svg(
+                    path,
+                    title + " · " + plabel + " · 速度对比（单图双线）",
+                    "七轴峰值转速 (°/s)",
+                    vel_lines,
+                    xlabel="时间 (s)",
+                    caption=cap_base + " 纵轴为各时刻七关节中转速最大的那一轴。"):
+                written.append(path)
+    return written
+
+
 def smooth3(values):
     if len(values) < 3:
         return list(values)
@@ -486,10 +681,31 @@ def nice_ticks(low, high, count):
     return ticks
 
 
+def axis_unit_suffix(axis_label):
+    """从轴标题解析刻度后缀单位。"""
+    label = str(axis_label or "")
+    if "°/s" in label or "度/秒" in label or "deg/s" in label.lower():
+        return "°/s", 2
+    if "°" in label or "度" in label:
+        return "°", 2
+    if "%" in label:
+        return "%", 1
+    if "(s)" in label or "秒" in label or label.strip().endswith(" s"):
+        return "s", 2
+    return "", 3
+
+
+def format_tick_with_unit(value, unit, decimals):
+    text = ("{:." + str(int(decimals)) + "f}").format(value)
+    if unit:
+        return text + " " + unit
+    return text
+
+
 def write_svg(path, title, ylabel, lines, xlabel="时间 (s)", caption=None):
     width = 1000
     height = 520
-    left, right, top, bottom = 72, 860, 42, 470
+    left, right, top, bottom = 88, 860, 42, 470
     xs = [x for line in lines for x in line["xs"]]
     ys = [y for line in lines for y in line["ys"]]
     if not xs:
@@ -503,6 +719,8 @@ def write_svg(path, title, ylabel, lines, xlabel="时间 (s)", caption=None):
         pad = 0.1
     ymin -= pad
     ymax += pad
+    x_unit, x_dec = axis_unit_suffix(xlabel)
+    y_unit, y_dec = axis_unit_suffix(ylabel)
 
     def px(x):
         return left + (x - xmin) / (xmax - xmin) * (right - left)
@@ -528,20 +746,22 @@ def write_svg(path, title, ylabel, lines, xlabel="时间 (s)", caption=None):
             x, top, x, bottom))
         parts.append(
             '<text x="{:.1f}" y="{}" text-anchor="middle" font-size="11" '
-            'font-family="sans-serif" fill="#5c564c">{:.2f}</text>'.format(x, bottom + 18, tick))
+            'font-family="sans-serif" fill="#5c564c">{}</text>'.format(
+                x, bottom + 18, xml_text(format_tick_with_unit(tick, x_unit, x_dec))))
     for tick in nice_ticks(ymin, ymax, 4):
         y = py(tick)
         parts.append('<line x1="{}" y1="{:.1f}" x2="{}" y2="{:.1f}" stroke="#d9d3c7"/>'.format(
             left, y, right, y))
         parts.append(
             '<text x="{}" y="{:.1f}" text-anchor="end" font-size="11" '
-            'font-family="sans-serif" fill="#5c564c">{:.3f}</text>'.format(left - 8, y + 4, tick))
+            'font-family="sans-serif" fill="#5c564c">{}</text>'.format(
+                left - 10, y + 4, xml_text(format_tick_with_unit(tick, y_unit, y_dec))))
     parts.append(
-        '<text x="{}" y="{}" text-anchor="middle" font-size="12" font-family="sans-serif" '
-        'fill="#5c564c">{}</text>'.format((left + right) / 2, height - 16, xml_text(xlabel)))
+        '<text x="{}" y="{}" text-anchor="middle" font-size="13" font-family="Microsoft YaHei, sans-serif" '
+        'fill="#1c1a17">{}</text>'.format((left + right) / 2, height - 18, xml_text(xlabel)))
     parts.append(
-        '<text x="18" y="{}" transform="rotate(-90 18 {})" text-anchor="middle" font-size="12" '
-        'font-family="sans-serif" fill="#5c564c">{}</text>'.format(
+        '<text x="26" y="{}" transform="rotate(-90 26 {})" text-anchor="middle" font-size="13" '
+        'font-family="Microsoft YaHei, sans-serif" fill="#1c1a17">{}</text>'.format(
             (top + bottom) / 2, (top + bottom) / 2, xml_text(ylabel)))
     for line in lines:
         if len(line["xs"]) < 2:
@@ -593,7 +813,7 @@ def panel_lines(runs, part, joint, velocity):
         run = runs.get(generation)
         if run is None or part not in run:
             continue
-        window = part_window(run, part)
+        window = part_window_motion(run, part)
         if window is None:
             continue
         xs, ys = series_xy(window, joint, velocity)
@@ -656,6 +876,9 @@ def write_joint_svg(path, title, ylabel, panels, caption):
         step = (high - low) / float(count)
         return [low + step * i for i in range(count + 1)]
 
+    xlabel = "时间 (s)"
+    x_unit, x_dec = axis_unit_suffix(xlabel)
+    y_unit, y_dec = axis_unit_suffix(ylabel)
     for index, panel in enumerate(panels):
         top = top0 + index * panel_h + 36
         bottom = top + 108
@@ -686,16 +909,20 @@ def write_joint_svg(path, title, ylabel, panels, caption):
             x = px(tick)
             parts.append('<line x1="{:.1f}" y1="{}" x2="{:.1f}" y2="{}" stroke="#e4ddd2"/>'.format(
                 x, top, x, bottom))
-            parts.append(
-                '<text x="{:.1f}" y="{}" text-anchor="middle" font-size="11" '
-                'font-family="sans-serif" fill="#5c564c">{:.1f}</text>'.format(x, bottom + 14, tick))
+            if index == len(panels) - 1:
+                parts.append(
+                    '<text x="{:.1f}" y="{}" text-anchor="middle" font-size="11" '
+                    'font-family="sans-serif" fill="#5c564c">{}</text>'.format(
+                        x, bottom + 14, xml_text(format_tick_with_unit(tick, x_unit, x_dec))))
         for tick in ticks(ymin, ymax, 2):
             y = py(tick)
             parts.append('<line x1="{}" y1="{:.1f}" x2="{}" y2="{:.1f}" stroke="#e4ddd2"/>'.format(
                 left, y, right, y))
-            parts.append(
-                '<text x="{}" y="{:.1f}" text-anchor="end" font-size="11" '
-                'font-family="sans-serif" fill="#5c564c">{:.1f}</text>'.format(left - 6, y + 4, tick))
+            if index == 0:
+                parts.append(
+                    '<text x="{}" y="{:.1f}" text-anchor="end" font-size="11" '
+                    'font-family="sans-serif" fill="#5c564c">{}</text>'.format(
+                        left - 8, y + 4, xml_text(format_tick_with_unit(tick, y_unit, y_dec))))
         for line in panel["lines"]:
             if len(line["xs"]) < 2:
                 continue
@@ -705,9 +932,18 @@ def write_joint_svg(path, title, ylabel, panels, caption):
             parts.append(
                 '<polyline fill="none" stroke="{}" stroke-width="2.4"{} points="{}"/>'.format(
                     line["color"], dash, points))
+    mid_y = top0 + panel_h * len(panels) * 0.55
     parts.append(
-        '<text x="24" y="{}" font-size="13" font-family="Microsoft YaHei, sans-serif" fill="#5c564c">{}</text>'.format(
-            height - 14, xml_text(caption + "  纵轴：" + ylabel)))
+        '<text x="28" y="{:.0f}" transform="rotate(-90 28 {:.0f})" text-anchor="middle" '
+        'font-size="13" font-family="Microsoft YaHei, sans-serif" fill="#1c1a17">{}</text>'.format(
+            mid_y, mid_y, xml_text(ylabel)))
+    parts.append(
+        '<text x="{:.0f}" y="{}" text-anchor="middle" font-size="13" '
+        'font-family="Microsoft YaHei, sans-serif" fill="#1c1a17">{}</text>'.format(
+            (left + right) / 2.0, height - 28, xml_text(xlabel)))
+    parts.append(
+        '<text x="24" y="{}" font-size="12" font-family="Microsoft YaHei, sans-serif" fill="#5c564c">{}</text>'.format(
+            height - 10, xml_text(caption)))
     parts.append("</svg>")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(parts))
@@ -803,11 +1039,11 @@ def write_overview_charts(runs, out_dir, title_prefix):
     for part in parts:
         if part not in ("left", "right"):
             continue
-        path = os.path.join(out_dir, "overview_progress_{}.svg".format(part))
+        path = os.path.join(out_dir, "detail_overview_progress_{}.svg".format(part))
         if write_progress_chart(
                 path, runs, part, prefix + " · " + PART_LABEL[part] + " 沿路径转速", False):
             written.append(path)
-        path = os.path.join(out_dir, "overview_delta_{}.svg".format(part))
+        path = os.path.join(out_dir, "detail_overview_delta_{}.svg".format(part))
         if write_progress_chart(
                 path, runs, part, prefix + " · " + PART_LABEL[part] + " 同路径谁更快", True):
             written.append(path)
@@ -818,8 +1054,11 @@ def plot_session(runs_dir, spec, out_dir):
     runs, missing = load_runs(runs_dir)
     title = spec.get("title") or spec.get("session") or "运动对比"
     speed = int(spec.get("speed") or _speed_label(runs_dir))
-    written = write_overview_charts(runs, out_dir, title)
+    parts = record_parts_from_runs(runs_dir, runs)
+    written = write_gen_main_charts(out_dir, runs, parts, title)
+    written.extend(write_overview_charts(runs, out_dir, title))
     written.extend(write_charts(runs, runs_dir, out_dir, speed, title))
+    written.sort(key=gen_chart_sort_key)
     return written, runs, missing
 
 
@@ -840,10 +1079,10 @@ def write_charts(runs, runs_dir, out_dir, speed=None, title_prefix=None):
                 lines = panel_lines(runs, part, joint, velocity)
                 if lines:
                     panels.append({"name": joint_label(part, joint), "lines": lines})
-            name = "{}_{}.svg".format(part, kind)
+            name = "detail_{}_{}.svg".format(part, kind)
             path = os.path.join(out_dir, name)
-            title = "{} · {}".format(prefix, what)
-            caption = "横轴是这一次动作自己的时间，0 是开始动的时刻。实线 1.5 代，虚线 2 代。"
+            title = "{} · {}（附录）".format(prefix, what)
+            caption = "附录：按时间分关节展开。实线 1.5 代，虚线 2 代。"
             if write_joint_svg(path, title, ylabel, panels, caption):
                 written.append(path)
     return written
@@ -921,11 +1160,10 @@ def metric_lines(runs, headline):
         lines.append(row)
     lines.append("")
     lines.append("【怎么看图】")
-    lines.append("1. 结论卡片 / 用时柱：比「整段动作几秒做完」——这是最直观的「速度性能」。")
-    lines.append("2. 沿路径转速：两条线在路径进度上的转速；看谁在中段巡航高、谁靠近起停时更猛。")
-    lines.append("3. 同路径谁更快：同一路径百分比下「2代转速 − 1.5代转速」。在 0 线上方=2代该处转得更快；")
-    lines.append("   不是「快了几秒」，而是「走到同一个路径点时瞬时转速差」。想只看总快慢，只看用时柱即可。")
-    lines.append("4. 展开详情：每关节角度/转速随时间变化，查单轴抖动。")
+    lines.append("1. 主图（位置/速度双线）：与同代模式对比相同，横轴为时间 (s)；看轨迹弧长与峰值转速是否贴合。")
+    lines.append("2. 结论卡片 / 用时柱：比「整段动作几秒做完」——最直观的快慢。")
+    lines.append("3. 附录·沿路径转速 / 同路径谁更快：横轴为路径完成百分比，进阶解读瞬时转速差。")
+    lines.append("4. 附录·分关节：查单轴抖动。")
     lines.append("")
     lines.append("指标说明：jerk（加加速度感）越小越顺；停稳 RMS 是停下来前 0.5s 转速波动，越小越稳。")
     lines.append("")
