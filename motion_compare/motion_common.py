@@ -954,7 +954,7 @@ SAMPLE_DT = 0.02
 FORCE_CONTROL_PARAMS = {
     "control_type": 0,
     "joint_stiffness": [1000.0, 1000.0, 1000.0, 1000.0, 100.0, 100.0, 100.0],
-    "external_torque_stop_nm": [40.0, 40.0, 40.0, 40.0, 40.0, 40.0],
+    "external_torque_stop_nm": [15.0, 15.0, 15.0, 15.0, 15.0, 15.0],
     "speed_limit_ratio": 1.0,
     "joint_damping": [],
     "fc_jnt_pos_safety_threshold": None,
@@ -1193,6 +1193,93 @@ def fetch_arm(host, http_port, arm):
 
 def fetch_right_arm(host, http_port):
     return fetch_arm(host, http_port, "right")
+
+
+def fetch_arm_task(host, http_port, arm):
+    """GET /arm/{name} 上的 task 字段（可能为空，失败态有时只在 diagnostics）。"""
+    url = "http://{}:{}/api/v1/arm/{}".format(
+        host, int(http_port), arm_http_name(arm))
+    data = (get_json(url, timeout=8).get("data") or {})
+    task = data.get("task")
+    return task if isinstance(task, dict) else None
+
+
+def fetch_diagnostics_arm_task(host, http_port, arm):
+    """diagnostics.arms 里的 current_task。"""
+    url = "http://{}:{}/api/v1/diagnostics?arm_timeout=2".format(
+        host, int(http_port))
+    try:
+        body = get_json(url, timeout=20)
+    except Exception:
+        return None
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    arms = (data or {}).get("arms") or {}
+    name = arm_http_name(arm)
+    info = arms.get(name) if isinstance(arms, dict) else None
+    if not isinstance(info, dict):
+        return None
+    task = info.get("current_task")
+    return task if isinstance(task, dict) else None
+
+
+def merged_arm_task(host, http_port, arm):
+    """合并 HTTP 与 diagnostics 的任务视图，优先带失败信息的。"""
+    tasks = []
+    for getter in (fetch_arm_task, fetch_diagnostics_arm_task):
+        try:
+            task = getter(host, http_port, arm)
+        except Exception:
+            task = None
+        if task:
+            tasks.append(task)
+    if not tasks:
+        return None
+    failed = [
+        t for t in tasks
+        if str(t.get("state") or "").lower() == "failed"
+    ]
+    return failed[0] if failed else tasks[0]
+
+
+def format_servo_task_failure(message, generation=""):
+    """把 arm_node 失败文案补一句 1.5 力控现场提示。"""
+    text = str(message or "").strip()
+    if not text:
+        return ""
+    gen = normalize_generation(generation) if generation else ""
+    if gen != "1.5":
+        return text
+    if any(
+        token in text
+        for token in ("FcStart", "jointImpedance", "力控开启", "力矩偏差", "工具")
+    ):
+        return (
+            text
+            + "。常见原因：工具/负载与实机不符（请示教器或 HTTP set_tool/set_load 对齐后，"
+            "先用 Client 配置页开关力控验证）"
+        )
+    return text
+
+
+def check_motion_tasks_failed(
+    host, http_port, parts, task_id_by_part=None, generation="1.5"):
+    """任务已 failed 时立即抛错，避免干等关节速度。"""
+    task_id_by_part = task_id_by_part or {}
+    for part in parts:
+        if part == "body":
+            continue
+        task = merged_arm_task(host, http_port, part)
+        if not task:
+            continue
+        state = str(task.get("state") or "").lower()
+        if state != "failed":
+            continue
+        tid = task.get("task_id")
+        expect = task_id_by_part.get(part)
+        if expect and tid and tid != expect:
+            continue
+        msg = format_servo_task_failure(task.get("message"), generation=generation)
+        raise RuntimeError("{} 运动任务失败: {}".format(part, msg or "见 arm_node 日志"))
 
 
 def _rot_from_quat(quat):

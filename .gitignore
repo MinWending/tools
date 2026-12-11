@@ -1,6 +1,13 @@
-# motion_compare 本地录制与对比出图（运行脚本 / page_server 时自动创建）
+# motion_compare：运行产物与归档（勿提交，仅保留 .py / page / 脚本等代码）
 motion_compare/runs/
 motion_compare/history/
+motion_compare/history_modecmp/
+motion_compare/modecmp/
+motion_compare/config/
+motion_compare/out/
+
+# 网页「采集数据」写入的本机路点（随示教变化，非仓库代码）
+motion_compare/waypoints/captured_*.json
 
 # Python 编译与缓存
 __pycache__/

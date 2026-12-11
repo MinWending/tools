@@ -752,11 +752,12 @@ def send_motion(host, http_port, points_by_part, generation, speed, mode="nrt"):
         arms_map = {p: points_by_part[p] for p in arm_parts}
         gen = motion_common.normalize_generation(generation)
         body_pts = points_by_part["body"]
-        if mode != "nrt":
-            print("躯干 NRT：与高频臂错开下发（整机互斥）")
 
-        if gen == "2" and len(arm_parts) == 2 and mode == "nrt":
-            print("2 代全身：双臂+躯干一次 dual 下发（腰与臂路点按索引同步）")
+        if gen == "2" and len(arm_parts) == 2:
+            if mode == "nrt":
+                print("2 代全身：双臂+躯干一次 dual 下发（腰与臂路点按索引同步）")
+            else:
+                print("2 代全身：双臂+躯干一次 servo_dual（腰头与臂同一条 RT）")
             return send_motion_with_busy_retry(
                 lambda: _post_move_trajectory_dual(
                     host, http_port, arms_map, generation, speed, mode, body_pts))
@@ -795,8 +796,17 @@ def send_motion(host, http_port, points_by_part, generation, speed, mode="nrt"):
         host, http_port, points_by_part[arm], generation, speed, mode, arm)
 
 
-def finish_servo(host, http_port, parts=(ARM,)):
-    for part in parts:
+def servo_finish_parts(generation, parts):
+    """2 代全身 RT 时躯干也在同一会话，须一并 servo_finish；1.5 代躯干走 NRT 插入。"""
+    ordered = tuple(parts)
+    gen = motion_common.normalize_generation(generation)
+    if gen == "2":
+        return ordered
+    return tuple(part for part in ordered if part != "body")
+
+
+def finish_servo(host, http_port, parts=(ARM,), generation="1.5"):
+    for part in servo_finish_parts(generation, parts):
         url = "http://{}:{}/api/v1/arm/{}/servo_finish".format(
             host, int(http_port), motion_common.arm_http_name(part))
         motion_common.post_json(url, {})
@@ -818,6 +828,24 @@ def set_force_control(host, http_port, enabled, params=None):
 def leave_force(host, http_port):
     """回到非高频。这一步会结束伺服并关掉力控。"""
     set_motion_mode(host, http_port, "nrt")
+
+
+def task_ids_for_motion(parts, task_id):
+    if not task_id:
+        return {}
+    out = {}
+    for part in parts:
+        if part in ("left", "right"):
+            out[part] = task_id
+    return out
+
+
+def watch_motion_tasks(host, http_port, parts, task_id=None, generation="1.5"):
+    """下发后轮询：任务 failed 时立刻抛错（FcStart 等不会反映到关节速度）。"""
+    motion_common.check_motion_tasks_failed(
+        host, http_port, parts,
+        task_id_by_part=task_ids_for_motion(parts, task_id),
+        generation=generation)
 
 
 def parts_for_motion_detect(parts):
@@ -1046,7 +1074,7 @@ def main(argv):
         leave_force(args.host, args.http_port)
     elif mode == "rt":
         print("结束残留的高频会话")
-        finish_servo(args.host, args.http_port, parts)
+        finish_servo(args.host, args.http_port, parts, generation=generation)
     sent_spec = spec
     preset = spec.get("trajectory_preset") or "std"
     raw_by_part = {
@@ -1165,6 +1193,9 @@ def main(argv):
         assert_arm_trajectory_movable(points_by_part)
         time.sleep(0.05)
         if force:
+            if generation == "1.5":
+                print(
+                    "提示：力控会同时作用左右臂；工具/负载不对齐时 FcStart 常被拒。")
             print("切到高频，开启关节阻抗")
             set_motion_mode(args.host, args.http_port, "rt")
             set_force_control(
@@ -1182,18 +1213,41 @@ def main(argv):
         task_id = send_motion_resilient(
             args.host, args.http_port, points_by_part, generation, speed, mode)
         print("任务已受理 task_id={}".format(task_id))
+        time.sleep(0.35)
+        try:
+            watch_motion_tasks(
+                args.host, args.http_port, record_parts, task_id,
+                generation=generation)
+        except RuntimeError as task_exc:
+            if force:
+                raise RuntimeError(
+                    "力控/高频会话启动失败: {}。若含 FcStart，请先对齐左右臂工具/负载。".format(
+                        task_exc))
+            raise
         if _pending_body_threads and "body" in record_parts:
             print("等待躯干插入（最多 {:.0f}s）…".format(BODY_INSERT_MAX_WAIT_S))
             join_body_insert_threads()
 
         def finished():
+            watch_motion_tasks(
+                args.host, args.http_port, record_parts, task_id,
+                generation=generation)
             if recorder.error:
                 raise RuntimeError(recorder.error)
             _latest, series = recorder.snapshot()
             rows = motion_common.grid_series(series, record_parts)
             return motion_segment_finished(rows, record_parts)
 
-        ok = wait_until(finished, args.timeout, "{}动作进行中".format(label))
+        def progress():
+            try:
+                watch_motion_tasks(
+                    args.host, args.http_port, record_parts, task_id,
+                    generation=generation)
+            except RuntimeError:
+                raise
+            return "{}动作进行中".format(label)
+
+        ok = wait_until(finished, args.timeout, "{}动作进行中".format(label), progress_fn=progress)
         if not ok:
             raise RuntimeError("{}在 {} 秒内没有停稳".format(label, args.timeout))
         _latest, series = recorder.snapshot()
@@ -1208,8 +1262,7 @@ def main(argv):
             try:
                 print("退出高频")
                 finish_servo(
-                    args.host, args.http_port,
-                    tuple(p for p in record_parts if p != "body"))
+                    args.host, args.http_port, record_parts, generation=generation)
             except Exception as exc:
                 print("退出高频失败: {}".format(exc))
         recorder.stop()

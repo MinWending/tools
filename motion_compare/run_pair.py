@@ -93,6 +93,9 @@ def wait_done(robot, timeout):
         return run_motion.motion_segment_finished(rows, parts)
 
     def progress_note():
+        run_motion.watch_motion_tasks(
+            robot["host"], robot["http_port"], parts, robot.get("task_id"),
+            generation=robot["generation"])
         _latest, series = recorder.snapshot()
         rows = motion_common.grid_series(series, parts)
         extra = ""
@@ -105,7 +108,13 @@ def wait_done(robot, timeout):
             extra = "，录数点 {}（不足 5 点视为尚未起步）".format(len(rows))
         return "[{}] {}动作进行中{}".format(robot["generation"], label, extra)
 
-    ok = run_motion.wait_until(finished, timeout, "", progress_fn=progress_note)
+    def finished_checked():
+        run_motion.watch_motion_tasks(
+            robot["host"], robot["http_port"], parts, robot.get("task_id"),
+            generation=robot["generation"])
+        return finished()
+
+    ok = run_motion.wait_until(finished_checked, timeout, "", progress_fn=progress_note)
     if not ok:
         _latest, series = recorder.snapshot()
         rows = motion_common.grid_series(series, parts)
@@ -234,9 +243,9 @@ def main(argv):
             print("先让 {} 回到非高频并关闭力控".format(host))
             run_motion.leave_force(host, args.http_port)
     elif mode == "rt":
-        for host in (args.host_15, args.host_2):
+        for host, gen in ((args.host_15, "1.5"), (args.host_2, "2")):
             print("结束 {} 残留的高频会话".format(host))
-            run_motion.finish_servo(host, args.http_port, parts)
+            run_motion.finish_servo(host, args.http_port, parts, generation=gen)
 
     preset = spec.get("trajectory_preset") or "std"
     raw_by_part = {
@@ -372,6 +381,9 @@ def main(argv):
         if prep_errors:
             raise RuntimeError("；".join(prep_errors))
         if force:
+            print(
+                "提示：1.5 力控会同时对左右臂下发力控意图；若工具/负载与实机不符，"
+                "右臂可能 FcStart 被拒且关节速度一直为 0。")
             for robot in robots:
                 print("[{}] 切到高频，开启关节阻抗".format(robot["generation"]))
                 run_motion.set_motion_mode(robot["host"], robot["http_port"], "rt")
@@ -403,6 +415,14 @@ def main(argv):
             thread.join()
         if errors:
             raise RuntimeError("；".join(errors))
+        time.sleep(0.35)
+        for robot in robots:
+            try:
+                run_motion.watch_motion_tasks(
+                    robot["host"], robot["http_port"], robot["parts"],
+                    robot.get("task_id"), generation=robot["generation"])
+            except RuntimeError as task_exc:
+                raise RuntimeError("[{}] {}".format(robot["generation"], task_exc))
         for robot in robots:
             wait_done(robot, args.timeout)
         for robot in robots:
@@ -419,7 +439,9 @@ def main(argv):
             for robot in robots:
                 try:
                     print("[{}] 退出高频".format(robot["generation"]))
-                    run_motion.finish_servo(robot["host"], robot["http_port"], parts)
+                    run_motion.finish_servo(
+                        robot["host"], robot["http_port"], parts,
+                        generation=robot["generation"])
                 except Exception as exc:
                     print("[{}] 退出高频失败: {}".format(robot["generation"], exc))
         for robot in robots:
