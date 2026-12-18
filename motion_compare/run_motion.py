@@ -553,6 +553,50 @@ def wait_dual_arms_idle(host, http_port, timeout):
     return False
 
 
+def arms_blocking_rt_switch(host, http_port):
+    """与 gateway 切到高频相同：busy，或该臂仍在高频。查不到返回 None。"""
+    url = "http://{}:{}/api/v1/diagnostics?arm_timeout=0.5".format(
+        host, int(http_port))
+    body = motion_common.get_json(url, timeout=8)
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    arms = (data or {}).get("arms") or {}
+    blocked = {}
+    for name in ("left_arm", "right_arm"):
+        info = arms.get(name) if isinstance(arms, dict) else None
+        if not isinstance(info, dict) or not info.get("ok", True):
+            return None
+        in_rt = (info.get("motion_mode") or "nrt") == "rt"
+        blocked[name] = bool(info.get("busy")) or in_rt
+    return blocked
+
+
+def wait_arms_clear_for_rt(host, http_port, timeout, label="等待臂空闲后再切高频"):
+    """关节已经到位时，2 代 NRT 任务可能还没清 busy。这时切高频会被 409。"""
+    deadline = time.monotonic() + float(timeout)
+    next_note = 0.0
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            last = arms_blocking_rt_switch(host, http_port)
+        except Exception:
+            last = None
+        if isinstance(last, dict) and not any(last.values()):
+            return
+        now = time.monotonic()
+        if now >= next_note:
+            if isinstance(last, dict):
+                who = [name for name, flag in last.items() if flag]
+                if who:
+                    print("{}：{}".format(label, "、".join(who)))
+                else:
+                    print(label)
+            else:
+                print(label)
+            next_note = now + 2.0
+        time.sleep(0.2)
+    raise RuntimeError("{}超时: {}".format(label, last))
+
+
 def wait_body_idle(host, http_port, timeout):
     deadline = time.time() + float(timeout)
     while time.time() < deadline:
@@ -723,6 +767,8 @@ def align_to_start(
         _wait_parts_settled(
             recorder, points_by_part, tuple(arm_parts), tol, timeout,
             "{}臂对齐中".format(label))
+        wait_arms_clear_for_rt(
+            host, http_port, timeout, "{}对齐已到位，等待控制器空闲".format(label))
 
     if body_gaps:
         if motion_common.normalize_generation(generation) == "2":
@@ -813,6 +859,8 @@ def finish_servo(host, http_port, parts=(ARM,), generation="1.5"):
 
 
 def set_motion_mode(host, http_port, mode):
+    if mode == "rt":
+        wait_arms_clear_for_rt(host, http_port, 30.0)
     url = "http://{}:{}/api/v1/motion_mode".format(host, int(http_port))
     motion_common.post_json(url, {"motion_mode": mode})
 

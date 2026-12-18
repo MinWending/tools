@@ -46,7 +46,7 @@ DEFAULT_BODY_WAIST_CYCLES = 2
 TRAJECTORY_PRESETS = {
     "std": {"label": "标准", "scale": 1.0},
     "lg": {"label": "大行程", "scale": 1.4},
-    "xl": {"label": "夸张", "scale": 1.85},
+    "xl": {"label": "最大运动轨迹", "scale": 1.85},
 }
 TRAJECTORY_STYLES = {
     "blend": "混合 J/L",
@@ -954,7 +954,7 @@ SAMPLE_DT = 0.02
 FORCE_CONTROL_PARAMS = {
     "control_type": 0,
     "joint_stiffness": [1000.0, 1000.0, 1000.0, 1000.0, 100.0, 100.0, 100.0],
-    "external_torque_stop_nm": [15.0, 15.0, 15.0, 15.0, 15.0, 15.0],
+    "external_torque_stop_nm": [10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
     "speed_limit_ratio": 1.0,
     "joint_damping": [],
     "fc_jnt_pos_safety_threshold": None,
