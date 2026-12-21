@@ -1,0 +1,8 @@
+# Python 编译产物
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 各台人形标定数据和生成的 URDF 包
+/[0-9]*/
+/*半身*/

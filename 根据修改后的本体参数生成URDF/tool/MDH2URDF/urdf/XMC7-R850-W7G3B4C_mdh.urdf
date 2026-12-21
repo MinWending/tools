@@ -1,0 +1,212 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="XMC7-R850-W7G3B4C">
+  <material name="black">
+    <color rgba="0.0 0.0 0.0 1.0" />
+  </material>
+  <material name="blue">
+    <color rgba="0.0 0.0 0.8 1.0" />
+  </material>
+  <material name="green">
+    <color rgba="0.0 0.8 0.0 1.0" />
+  </material>
+  <material name="grey">
+    <color rgba="0.2 0.2 0.2 1.0" />
+  </material>
+  <material name="orange">
+    <color rgba="1.0 0.423529411765 0.0392156862745 1.0" />
+  </material>
+  <material name="brown">
+    <color rgba="0.870588235294 0.811764705882 0.764705882353 1.0" />
+  </material>
+  <material name="red">
+    <color rgba="0.8 0.0 0.0 1.0" />
+  </material>
+  <material name="white">
+    <color rgba="1.0 1.0 1.0 1.0" />
+  </material>
+  <material name="Beige">
+    <color rgba="1.0 0.784 0.5765 1.0" />
+  </material>
+  <link name="world" />
+  <joint name="fixed" type="fixed">
+    <parent link="world" />
+    <child link="XMC7-R850-W7G3B4C_base" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_base">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="0.0 -0.0 0.0" xyz="0.0 0.0 0.0" />
+      <material name="white" />
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="0.0 -0.0 0.0" xyz="0.0 0.0 0.0" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_1" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_base" />
+    <child link="XMC7-R850-W7G3B4C_link1" />
+    <limit effort="194" lower="-6.2832" upper="6.2832" velocity="3.14159265" />
+    <axis xyz="0 0 1" />
+    <origin rpy="-0.0002007129 -0.0 0.0" xyz="-0.000473 4.836917924e-05 0.2409868951" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link1">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="0.0002007129 -0.0 0.0" xyz="0.000473 -4.847216504e-05 0.0005130951813" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="5.489000" />
+      <inertia ixx="0.04930387" ixy="-1.090102743e-05" ixz="5.117812126e-06" iyy="0.03721646593" iyz="0.01326380236" izz="0.02824198407" />
+      <origin rpy="0 0 0" xyz="0.000467 0.03534273133 0.1738812021" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link1.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="0.0002007129 -0.0 0.0" xyz="0.000473 -4.847216504e-05 0.0005130951813" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_2" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_link1" />
+    <child link="XMC7-R850-W7G3B4C_link2" />
+    <limit effort="194" lower="-6.2832" upper="6.2832" velocity="3.14159265" />
+    <axis xyz="0 0 1" />
+    <origin rpy="3.141592623 -1.57062703 1.570796357" xyz="-0.0001758 0.000417399994 -7.066452785e-08" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link2">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="1.571166336 -3.84690008e-10 1.570796327" xyz="0.0005130869679 0.0006488000002 -0.0004659590294" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="7.281000" />
+      <inertia ixx="0.02517030814" ixy="-5.916089961e-05" ixz="0.007582069155" iyy="0.34218339" iyz="-2.40810816e-06" izz="0.3373434519" />
+      <origin rpy="0 0 0" xyz="0.2001424315 0.0006427999416 0.1544781868" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link2.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="1.571166336 -3.84690008e-10 1.570796327" xyz="0.0005130869679 0.0006488000002 -0.0004659590294" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_3" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_link2" />
+    <child link="XMC7-R850-W7G3B4C_link3" />
+    <limit effort="102" lower="-6.2832" upper="6.2832" velocity="4.08407045" />
+    <axis xyz="0 0 1" />
+    <origin rpy="3.141592654 -0.0001308997102 1.570796327" xyz="0.4910671 -5.463753888e-08 0.0004173999964" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link3">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link3.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-1.570426318 -0.0001308993255 2.000434988e-10" xyz="0.0006487152707 -0.0005540465738 0.001064748698" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="2.872000" />
+      <inertia ixx="0.02089958936" ixy="1.063179223e-06" ixz="2.954779931e-06" iyy="0.01214110761" iyz="-0.006294085897" izz="0.01307151303" />
+      <origin rpy="0 0 0" xyz="0.0006309207265 0.04837457754 0.04533185382" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link3.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-1.570426318 -0.0001308993255 2.000434988e-10" xyz="0.0006487152707 -0.0005540465738 0.001064748698" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_4" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_link3" />
+    <child link="XMC7-R850-W7G3B4C_link4" />
+    <limit effort="66" lower="-6.2832" upper="6.2832" velocity="4.18879020" />
+    <axis xyz="0 0 1" />
+    <origin rpy="-1.567740255 -0.0 0.0" xyz="-0.0001055 0.3605816162 0.001101966629" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link4">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link4.stl" scale=".001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-0.002686062484 -4.002371554e-07 -0.0001308987136" xyz="0.0007541977624 -9.945569614e-05 -0.001135388776" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="2.823000" />
+      <inertia ixx="0.03166822992" ixy="-3.983309819e-07" ixz="1.340863944e-07" iyy="0.03032804717" iyz="0.004301698538" izz="0.005665972914" />
+      <origin rpy="0 0 0" xyz="0.0007806014853 0.01799908509 -0.08770131481" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link4.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-0.002686062484 -4.002371554e-07 -0.0001308987136" xyz="0.0007541977624 -9.945569614e-05 -0.001135388776" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_5" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_link4" />
+    <child link="XMC7-R850-W7G3B4C_link5" />
+    <limit effort="66" lower="-6.2832" upper="6.2832" velocity="4.18879020" />
+    <axis xyz="0 0 1" />
+    <origin rpy="1.571117467 -0.0 0.0" xyz="-0.0001294 -0.1502381923 -4.824758563e-05" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link5">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link5.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-1.57380353 -0.0001308985783 4.422739774e-07" xyz="0.0008639626705 0.003315704919 -0.0001510880596" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="2.340000" />
+      <inertia ixx="0.009533629197" ixy="8.380562051e-06" ixz="3.281555352e-06" iyy="0.006914842663" iyz="-0.001000474716" izz="0.005821558139" />
+      <origin rpy="0 0 0" xyz="0.0008168911457 0.01754216185 0.0309052647" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link5.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-1.57380353 -0.0001308985783 4.422739774e-07" xyz="0.0008639626705 0.003315704919 -0.0001510880596" />
+    </collision>
+  </link>
+  <joint name="XMC7-R850-W7G3B4C_joint_6" type="revolute">
+    <parent link="XMC7-R850-W7G3B4C_link5" />
+    <child link="XMC7-R850-W7G3B4C_link6" />
+    <limit effort="66" lower="-6.2832" upper="6.2832" velocity="4.18879020" />
+    <axis xyz="0 0 1" />
+    <origin rpy="-1.5710494 -0.0 0.0" xyz="3.66e-05 0.1272370959 -3.220023674e-05" />
+  </joint>
+  <link name="XMC7-R850-W7G3B4C_link6">
+    <visual>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link6.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-0.002754129483 -4.091470372e-07 -0.0001308986861" xyz="0.0008273566885 0.0004890065042 -0.0009218234171" />
+      <material name="white" />
+    </visual>
+    <inertial>
+      <mass value="1.142000" />
+      <inertia ixx="0.002177429953" ixy="-1.789912136e-07" ixz="-1.502086848e-07" iyy="0.002188261542" iyz="-8.280720617e-06" izz="0.001251258505" />
+      <origin rpy="0 0 0" xyz="0.0008283327755 0.0001522232157 -0.05022308285" />
+    </inertial>
+    <collision>
+      <geometry>
+        <mesh filename="package://XMC7-R850-W7G3B4C_description/meshes/XMC7-R850-W7G3B4C_link6.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <origin rpy="-0.002754129483 -4.091470372e-07 -0.0001308986861" xyz="0.0008273566885 0.0004890065042 -0.0009218234171" />
+    </collision>
+  </link>
+</robot>
