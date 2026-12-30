@@ -1,0 +1,10 @@
+{
+  "host": "192.168.0.161",
+  "stamp": "20261225-162746",
+  "mode": "rt",
+  "record_only": false,
+  "error": "interrupted",
+  "place_scale": 2.0,
+  "arm_speed": 30,
+  "body_speed": 100
+}

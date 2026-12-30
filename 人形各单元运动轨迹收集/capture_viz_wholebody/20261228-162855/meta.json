@@ -1,0 +1,11 @@
+{
+  "host": "192.168.0.161",
+  "stamp": "20261228-162855",
+  "mode": "rt",
+  "record_only": false,
+  "error": "\u8fde\u4e0d\u4e0a http://192.168.0.161:6540/api/v1/arm/servo_waypoints_dual: [WinError 10060] \u7531\u4e8e\u8fde\u63a5\u65b9\u5728\u4e00\u6bb5\u65f6\u95f4\u540e\u6ca1\u6709\u6b63\u786e\u7b54\u590d\u6216\u8fde\u63a5\u7684\u4e3b\u673a\u6ca1\u6709\u53cd\u5e94\uff0c\u8fde\u63a5\u5c1d\u8bd5\u5931\u8d25\u3002",
+  "place_scale": 2.0,
+  "arm_speed": 30,
+  "body_speed": 100,
+  "wholebody_sync": true
+}

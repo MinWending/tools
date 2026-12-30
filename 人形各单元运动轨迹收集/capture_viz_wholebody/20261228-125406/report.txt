@@ -1,0 +1,55 @@
+samples=946 duration=16.69s segments=6
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] unmatched  t=0.25..2.67s  match_err=-1.000 rad
+  left move 0.00..2.42s  dur=2.42s
+  right idle
+  body idle
+  left  TCP world chord=321.7 path=347.6 max_dev=56.3 mm
+  right TCP world chord=0.0 path=0.2 max_dev=0.0 mm
+
+[2] l_approach_place_1  t=3.64..6.17s  match_err=0.002 rad
+  left move 0.02..2.05s  dur=2.03s
+  right move 0.00..1.97s  dur=1.97s
+  body move 0.02..2.53s  dur=2.52s
+  body_finish_before_left=-0.48s
+  body_finish_before_right=-0.56s
+  left  TCP world chord=663.5 path=756.7 max_dev=75.2 mm
+  right TCP world chord=292.4 path=601.7 max_dev=235.5 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=7.09..7.86s  match_err=0.074 rad
+  left idle
+  right idle
+  body move 0.00..0.77s  dur=0.77s
+  left  TCP world chord=40.7 path=40.7 max_dev=0.1 mm
+  right TCP world chord=41.0 path=41.0 max_dev=0.2 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=8.86..9.61s  match_err=0.001 rad
+  left idle
+  right idle
+  body move 0.00..0.75s  dur=0.75s
+  left  TCP world chord=40.5 path=40.6 max_dev=0.1 mm
+  right TCP world chord=40.9 path=40.9 max_dev=0.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=10.52..13.50s  match_err=0.002 rad
+  left move 0.00..1.94s  dur=1.94s
+  right move 0.03..2.98s  dur=2.95s
+  body move 0.08..2.61s  dur=2.53s
+  body_finish_before_left=-0.67s
+  body_finish_before_right=0.38s
+  left  TCP world chord=873.6 path=999.1 max_dev=180.6 mm
+  right TCP world chord=497.6 path=881.8 max_dev=308.4 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] robot_home_1  t=14.44..15.86s  match_err=0.003 rad
+  left move 0.00..1.42s  dur=1.42s
+  right move 0.02..1.36s  dur=1.34s
+  body idle
+  left  TCP world chord=241.1 path=250.1 max_dev=28.7 mm
+  right TCP world chord=210.1 path=216.8 max_dev=22.8 mm
+  plan arm_vel=0.01 body_vel=0.5

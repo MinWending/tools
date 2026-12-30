@@ -1,0 +1,66 @@
+samples=4652 duration=80.83s segments=7
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] robot_home_1  t=0.23..0.89s  match_err=0.042 rad
+  left move 0.00..0.66s  dur=0.66s
+  right idle
+  body idle
+  left  TCP world chord=10.6 path=10.6 max_dev=0.0 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+  plan arm_vel=0.01 body_vel=0.5
+
+[2] unmatched  t=0.91..20.64s  match_err=-1.000 rad
+  left move 0.00..19.73s  dur=19.73s
+  right idle
+  body idle
+  left  TCP world chord=311.0 path=334.3 max_dev=52.4 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+
+[3] l_approach_place_1  t=21.66..38.53s  match_err=0.000 rad
+  left move 0.02..16.88s  dur=16.86s
+  right move 0.00..16.02s  dur=16.02s
+  body move 1.45..15.42s  dur=13.97s
+  body_finish_before_left=1.45s
+  !! 躯干先停、左臂还在走。高频下腰应和较长那条臂同一帧数结束
+  body_finish_before_right=0.59s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=663.3 path=804.7 max_dev=121.6 mm
+  right TCP world chord=292.2 path=604.2 max_dev=231.3 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[4] l_place  t=39.58..40.36s  match_err=0.074 rad
+  left idle
+  right idle
+  body move 0.00..0.78s  dur=0.78s
+  left  TCP world chord=40.5 path=40.5 max_dev=0.1 mm
+  right TCP world chord=40.9 path=40.9 max_dev=0.1 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[5] l_approach_place_1  t=41.38..42.16s  match_err=0.001 rad
+  left idle
+  right idle
+  body move 0.00..0.78s  dur=0.78s
+  left  TCP world chord=40.3 path=40.3 max_dev=0.1 mm
+  right TCP world chord=40.7 path=40.7 max_dev=0.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[6] l_place_home_2  t=43.08..68.66s  match_err=0.000 rad
+  left move 0.00..15.26s  dur=15.26s
+  right move 0.01..25.58s  dur=25.56s
+  body move 2.67..22.80s  dur=20.12s
+  body_finish_before_left=-7.53s
+  body_finish_before_right=2.78s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=873.5 path=1043.9 max_dev=225.4 mm
+  right TCP world chord=497.2 path=879.9 max_dev=309.5 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[7] robot_home_1  t=69.47..80.02s  match_err=0.000 rad
+  left move 0.05..10.55s  dur=10.50s
+  right move 0.00..9.56s  dur=9.56s
+  body idle
+  left  TCP world chord=240.4 path=249.4 max_dev=28.5 mm
+  right TCP world chord=209.9 path=216.5 max_dev=22.7 mm
+  plan arm_vel=0.01 body_vel=0.5

@@ -1,0 +1,63 @@
+samples=1850 duration=32.23s segments=7
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] unmatched  t=0.36..2.28s  match_err=-1.000 rad
+  left move 0.00..1.92s  dur=1.92s
+  right move 0.00..0.64s  dur=0.64s
+  body idle
+  left  TCP world chord=266.9 path=281.8 max_dev=38.8 mm
+  right TCP world chord=64.8 path=65.4 max_dev=2.2 mm
+
+[2] l_approach_place_1  t=3.25..14.72s  match_err=0.001 rad
+  left move 0.06..11.38s  dur=11.31s
+  right move 0.06..10.80s  dur=10.73s
+  body move 0.00..11.47s  dur=11.47s
+  body_finish_before_left=-0.09s
+  body_finish_before_right=-0.67s
+  left  TCP world chord=663.3 path=713.3 max_dev=95.8 mm
+  right TCP world chord=292.7 path=612.8 max_dev=231.2 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=15.61..16.62s  match_err=0.071 rad
+  left idle
+  right idle
+  body move 0.00..1.02s  dur=1.02s
+  left  TCP world chord=40.0 path=57.2 max_dev=10.8 mm
+  right TCP world chord=39.8 path=47.8 max_dev=11.4 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=17.50..18.50s  match_err=0.003 rad
+  left idle
+  right idle
+  body move 0.00..1.00s  dur=1.00s
+  left  TCP world chord=40.1 path=56.0 max_dev=10.4 mm
+  right TCP world chord=39.7 path=47.6 max_dev=11.6 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] unmatched  t=19.38..27.62s  match_err=-1.000 rad
+  left move 0.06..6.31s  dur=6.25s
+  right move 0.06..8.25s  dur=8.19s
+  body move 0.00..8.25s  dur=8.25s
+  body_finish_before_left=-1.94s
+  body_finish_before_right=0.00s
+  left  TCP world chord=752.4 path=833.0 max_dev=107.7 mm
+  right TCP world chord=498.8 path=665.9 max_dev=187.7 mm
+
+[6] l_place_home_2  t=27.64..29.89s  match_err=0.001 rad
+  left idle
+  right move 0.00..2.16s  dur=2.16s
+  body move 0.00..2.25s  dur=2.25s
+  body_finish_before_right=-0.09s
+  left  TCP world chord=172.6 path=172.7 max_dev=2.3 mm
+  right TCP world chord=163.5 path=166.5 max_dev=9.1 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[7] l_place_home_2  t=30.81..32.17s  match_err=0.081 rad
+  left move 0.00..1.36s  dur=1.36s
+  right move 0.00..1.36s  dur=1.36s
+  body idle
+  left  TCP world chord=16.3 path=16.3 max_dev=0.1 mm
+  right TCP world chord=16.3 path=16.3 max_dev=0.1 mm
+  plan arm_vel=0.05 body_vel=0.5

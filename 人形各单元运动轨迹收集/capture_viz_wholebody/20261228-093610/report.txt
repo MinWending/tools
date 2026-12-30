@@ -1,0 +1,40 @@
+samples=1474 duration=24.80s segments=5
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] robot_home_1  t=0.25..1.06s  match_err=0.032 rad
+  left move 0.00..0.81s  dur=0.81s
+  right idle
+  body idle
+  left  TCP world chord=7.8 path=7.8 max_dev=0.0 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+  plan arm_vel=0.01 body_vel=0.5
+
+[2] unmatched  t=1.11..7.73s  match_err=-1.000 rad
+  left move 0.00..6.62s  dur=6.62s
+  right idle
+  body idle
+  left  TCP world chord=62.0 path=62.1 max_dev=1.7 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+
+[3] unmatched  t=7.78..14.97s  match_err=-1.000 rad
+  left move 0.00..7.19s  dur=7.19s
+  right idle
+  body idle
+  left  TCP world chord=65.0 path=65.1 max_dev=1.9 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+
+[4] unmatched  t=14.98..20.12s  match_err=-1.000 rad
+  left move 0.00..5.14s  dur=5.14s
+  right idle
+  body idle
+  left  TCP world chord=44.9 path=45.0 max_dev=1.0 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm
+
+[5] unmatched  t=20.14..24.80s  match_err=-1.000 rad
+  left move 0.00..4.66s  dur=4.66s
+  right idle
+  body idle
+  left  TCP world chord=39.2 path=39.2 max_dev=0.8 mm
+  right TCP world chord=0.0 path=0.0 max_dev=0.0 mm

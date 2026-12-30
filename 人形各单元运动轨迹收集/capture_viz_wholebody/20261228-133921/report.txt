@@ -1,0 +1,58 @@
+samples=1332 duration=23.24s segments=6
+motion_mode=rt
+force_control_on=True wanted=True
+
+[1] unmatched  t=0.28..4.61s  match_err=-1.000 rad
+  left move 0.00..4.33s  dur=4.33s
+  right idle
+  body idle
+  left  TCP world chord=322.3 path=348.6 max_dev=56.5 mm
+  right TCP world chord=0.0 path=0.1 max_dev=0.0 mm
+
+[2] l_approach_place_1  t=5.55..9.12s  match_err=0.020 rad
+  left move 0.00..3.58s  dur=3.58s
+  right move 0.00..3.44s  dur=3.44s
+  body move 0.05..2.77s  dur=2.72s
+  body_finish_before_left=0.81s
+  !! 躯干先停、左臂还在走。高频下腰应和较长那条臂同一帧数结束
+  body_finish_before_right=0.67s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=661.7 path=825.0 max_dev=161.4 mm
+  right TCP world chord=292.1 path=612.2 max_dev=231.8 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=10.19..10.92s  match_err=0.079 rad
+  left idle
+  right idle
+  body move 0.00..0.73s  dur=0.73s
+  left  TCP world chord=41.0 path=41.4 max_dev=0.6 mm
+  right TCP world chord=41.0 path=41.0 max_dev=0.1 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=11.92..12.70s  match_err=0.019 rad
+  left idle
+  right idle
+  body move 0.00..0.78s  dur=0.78s
+  left  TCP world chord=41.3 path=41.9 max_dev=0.4 mm
+  right TCP world chord=41.1 path=41.1 max_dev=0.2 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=13.69..19.02s  match_err=0.019 rad
+  left move 0.00..3.30s  dur=3.30s
+  right move 0.00..5.33s  dur=5.33s
+  body move 0.09..2.78s  dur=2.69s
+  body_finish_before_left=0.52s
+  !! 躯干先停、左臂还在走。高频下腰应和较长那条臂同一帧数结束
+  body_finish_before_right=2.55s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=872.8 path=1024.7 max_dev=139.5 mm
+  right TCP world chord=496.0 path=909.2 max_dev=304.1 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] robot_home_1  t=20.05..22.38s  match_err=0.018 rad
+  left move 0.00..2.33s  dur=2.33s
+  right move 0.00..2.12s  dur=2.12s
+  body idle
+  left  TCP world chord=241.0 path=250.1 max_dev=28.7 mm
+  right TCP world chord=209.3 path=216.4 max_dev=22.9 mm
+  plan arm_vel=0.01 body_vel=0.5

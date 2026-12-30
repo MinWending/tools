@@ -1,0 +1,59 @@
+samples=2127 duration=37.08s segments=6
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] unmatched  t=0.22..8.53s  match_err=-1.000 rad
+  left move 0.00..8.31s  dur=8.31s
+  right idle
+  body idle
+  left  TCP world chord=321.4 path=347.2 max_dev=56.1 mm
+  right TCP world chord=0.0 path=0.1 max_dev=0.0 mm
+
+[2] l_approach_place_1  t=9.51..16.44s  match_err=0.001 rad
+  left move 0.00..6.92s  dur=6.92s
+  right move 0.00..6.56s  dur=6.56s
+  body move 0.00..2.22s  dur=2.22s
+  body_finish_before_left=4.70s
+  !! 躯干先停、左臂还在走。高频下腰应和较长那条臂同一帧数结束
+  body_finish_before_right=4.34s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=663.2 path=1015.7 max_dev=323.2 mm
+  right TCP world chord=292.4 path=673.9 max_dev=244.5 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=17.42..18.09s  match_err=0.074 rad
+  left idle
+  right idle
+  body move 0.00..0.67s  dur=0.67s
+  left  TCP world chord=40.3 path=40.4 max_dev=0.1 mm
+  right TCP world chord=40.6 path=40.7 max_dev=0.2 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=19.08..19.78s  match_err=0.001 rad
+  left idle
+  right idle
+  body move 0.00..0.70s  dur=0.70s
+  left  TCP world chord=40.4 path=40.5 max_dev=0.2 mm
+  right TCP world chord=40.7 path=40.8 max_dev=0.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=20.67..31.06s  match_err=0.001 rad
+  left move 0.00..6.28s  dur=6.28s
+  right move 0.05..10.39s  dur=10.34s
+  body move 0.06..2.27s  dur=2.20s
+  body_finish_before_left=4.02s
+  !! 躯干先停、左臂还在走。高频下腰应和较长那条臂同一帧数结束
+  body_finish_before_right=8.12s
+  !! 躯干先停、右臂还在走。高频下腰应和较长那条臂同一帧数结束
+  left  TCP world chord=873.5 path=1243.5 max_dev=361.7 mm
+  right TCP world chord=496.9 path=800.9 max_dev=242.6 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] robot_home_1  t=32.00..36.33s  match_err=0.001 rad
+  left move 0.00..4.33s  dur=4.33s
+  right move 0.00..3.95s  dur=3.95s
+  body idle
+  left  TCP world chord=240.6 path=249.5 max_dev=28.5 mm
+  right TCP world chord=209.5 path=216.3 max_dev=22.7 mm
+  plan arm_vel=0.01 body_vel=0.5

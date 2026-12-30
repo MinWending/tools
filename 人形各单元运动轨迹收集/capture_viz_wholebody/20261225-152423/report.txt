@@ -1,0 +1,56 @@
+samples=1818 duration=32.72s segments=6
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] unmatched  t=0.28..6.81s  match_err=-1.000 rad
+  left move 0.00..4.08s  dur=4.08s
+  right move 0.00..6.53s  dur=6.53s
+  body move 0.12..6.47s  dur=6.34s
+  body_finish_before_left=-2.39s
+  body_finish_before_right=0.06s
+  left  TCP world chord=181.9 path=450.1 max_dev=166.1 mm
+  right TCP world chord=244.4 path=355.5 max_dev=62.7 mm
+
+[2] l_approach_place_1  t=7.81..14.66s  match_err=0.002 rad
+  left move 0.00..6.84s  dur=6.84s
+  right move 0.00..6.61s  dur=6.61s
+  body move 0.17..6.75s  dur=6.58s
+  body_finish_before_left=0.09s
+  body_finish_before_right=-0.14s
+  left  TCP world chord=663.2 path=736.3 max_dev=101.2 mm
+  right TCP world chord=291.9 path=608.1 max_dev=231.4 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=15.66..16.53s  match_err=0.074 rad
+  left idle
+  right idle
+  body move 0.00..0.88s  dur=0.88s
+  left  TCP world chord=40.5 path=40.6 max_dev=0.1 mm
+  right TCP world chord=40.8 path=40.8 max_dev=0.2 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=17.59..18.47s  match_err=0.001 rad
+  left idle
+  right idle
+  body move 0.00..0.88s  dur=0.88s
+  left  TCP world chord=40.5 path=40.5 max_dev=0.1 mm
+  right TCP world chord=40.8 path=40.8 max_dev=0.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=19.42..29.78s  match_err=0.001 rad
+  left move 0.08..6.23s  dur=6.16s
+  right move 0.00..10.36s  dur=10.36s
+  body move 0.25..10.17s  dur=9.92s
+  body_finish_before_left=-3.94s
+  body_finish_before_right=0.19s
+  left  TCP world chord=873.5 path=1050.0 max_dev=247.9 mm
+  right TCP world chord=497.1 path=871.1 max_dev=308.3 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] unmatched  t=30.81..32.72s  match_err=-1.000 rad
+  left move 0.00..1.91s  dur=1.91s
+  right move 0.00..1.91s  dur=1.91s
+  body idle
+  left  TCP world chord=114.6 path=115.5 max_dev=6.1 mm
+  right TCP world chord=111.2 path=112.0 max_dev=5.9 mm

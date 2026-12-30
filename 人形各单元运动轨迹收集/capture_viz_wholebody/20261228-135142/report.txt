@@ -1,0 +1,54 @@
+samples=919 duration=16.03s segments=6
+motion_mode=rt
+force_control_on=True wanted=True
+
+[1] unmatched  t=0.61..1.92s  match_err=-1.000 rad
+  left move 0.00..1.31s  dur=1.31s
+  right idle
+  body idle
+  left  TCP world chord=322.1 path=349.0 max_dev=56.9 mm
+  right TCP world chord=0.0 path=0.2 max_dev=0.0 mm
+
+[2] l_approach_place_1  t=3.01..5.84s  match_err=0.019 rad
+  left move 0.00..1.69s  dur=1.69s
+  right move 0.00..1.31s  dur=1.31s
+  body move 0.16..2.83s  dur=2.67s
+  body_finish_before_left=-1.14s
+  body_finish_before_right=-1.52s
+  left  TCP world chord=662.6 path=824.9 max_dev=171.0 mm
+  right TCP world chord=291.5 path=562.3 max_dev=216.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=6.78..7.48s  match_err=0.079 rad
+  left idle
+  right idle
+  body move 0.00..0.70s  dur=0.70s
+  left  TCP world chord=40.9 path=41.6 max_dev=0.4 mm
+  right TCP world chord=40.4 path=40.4 max_dev=0.1 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=8.56..9.34s  match_err=0.019 rad
+  left idle
+  right idle
+  body move 0.00..0.78s  dur=0.78s
+  left  TCP world chord=41.1 path=42.0 max_dev=0.4 mm
+  right TCP world chord=40.9 path=41.0 max_dev=0.1 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=10.26..13.11s  match_err=0.020 rad
+  left move 0.00..1.47s  dur=1.47s
+  right move 0.02..1.67s  dur=1.66s
+  body move 0.09..2.84s  dur=2.75s
+  body_finish_before_left=-1.38s
+  body_finish_before_right=-1.17s
+  left  TCP world chord=873.3 path=1148.9 max_dev=351.2 mm
+  right TCP world chord=495.6 path=1074.4 max_dev=372.0 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] robot_home_1  t=14.17..15.22s  match_err=0.019 rad
+  left move 0.00..1.05s  dur=1.05s
+  right move 0.00..1.03s  dur=1.03s
+  body idle
+  left  TCP world chord=241.3 path=250.9 max_dev=29.1 mm
+  right TCP world chord=209.8 path=216.8 max_dev=23.2 mm
+  plan arm_vel=0.01 body_vel=0.5

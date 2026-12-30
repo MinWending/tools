@@ -1,0 +1,56 @@
+samples=2178 duration=38.14s segments=6
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+
+[1] unmatched  t=0.25..5.00s  match_err=-1.000 rad
+  left move 0.05..1.39s  dur=1.34s
+  right move 0.05..1.48s  dur=1.44s
+  body move 0.00..4.75s  dur=4.75s
+  body_finish_before_left=-3.36s
+  body_finish_before_right=-3.27s
+  left  TCP world chord=181.3 path=1179.3 max_dev=501.9 mm
+  right TCP world chord=362.2 path=993.2 max_dev=288.4 mm
+
+[2] l_approach_place_1  t=5.94..17.38s  match_err=0.001 rad
+  left move 0.02..11.34s  dur=11.33s
+  right move 0.02..10.78s  dur=10.77s
+  body move 0.00..11.44s  dur=11.44s
+  body_finish_before_left=-0.09s
+  body_finish_before_right=-0.66s
+  left  TCP world chord=662.4 path=712.5 max_dev=95.6 mm
+  right TCP world chord=293.1 path=611.3 max_dev=230.2 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[3] l_place  t=18.23..19.00s  match_err=0.003 rad
+  left idle
+  right idle
+  body move 0.00..0.77s  dur=0.77s
+  left  TCP world chord=19.0 path=28.1 max_dev=5.9 mm
+  right TCP world chord=19.0 path=24.2 max_dev=6.3 mm
+  plan arm_vel=0.01 body_vel=0.3
+
+[4] l_approach_place_1  t=19.94..20.67s  match_err=0.003 rad
+  left idle
+  right idle
+  body move 0.00..0.73s  dur=0.73s
+  left  TCP world chord=19.6 path=26.8 max_dev=4.8 mm
+  right TCP world chord=17.8 path=22.4 max_dev=5.8 mm
+  plan arm_vel=0.03 body_vel=0.5
+
+[5] l_place_home_2  t=21.58..32.11s  match_err=0.001 rad
+  left move 0.03..6.31s  dur=6.28s
+  right move 0.08..10.42s  dur=10.34s
+  body move 0.00..10.53s  dur=10.53s
+  body_finish_before_left=-4.22s
+  body_finish_before_right=-0.11s
+  left  TCP world chord=873.3 path=1048.6 max_dev=253.5 mm
+  right TCP world chord=497.6 path=867.5 max_dev=308.0 mm
+  plan arm_vel=0.05 body_vel=0.5
+
+[6] unmatched  t=33.11..38.14s  match_err=-1.000 rad
+  left move 0.00..5.03s  dur=5.03s
+  right move 0.00..5.03s  dur=5.03s
+  body idle
+  left  TCP world chord=63.6 path=63.7 max_dev=1.8 mm
+  right TCP world chord=62.0 path=62.1 max_dev=1.8 mm

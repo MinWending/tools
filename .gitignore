@@ -1,3 +1,7 @@
+# 本机运动参数和运控报告不入库
+config/
+运控报告/
+
 # motion_compare：运行产物与归档（勿提交，仅保留 .py / page / 脚本等代码）
 motion_compare/runs/
 motion_compare/history/

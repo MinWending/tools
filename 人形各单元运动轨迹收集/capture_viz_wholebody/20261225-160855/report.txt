@@ -1,0 +1,5 @@
+samples=140 duration=2.75s segments=0
+motion_mode=rt
+force_control_on=False wanted=False
+!! 力控未开。请在配置页打开力控后再跑。
+没有检测到明显运动。请确认脚本已成功下发轨迹。

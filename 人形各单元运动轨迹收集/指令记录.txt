@@ -1,0 +1,4 @@
+D:\billy\project\Mech-Center_python\python.exe D:\billy\project\HumanoidRobot\tools\人形各单元运动轨迹收集\capture_viz_wholebody.py --arm-speed 20 --body-speed 100
+
+
+
