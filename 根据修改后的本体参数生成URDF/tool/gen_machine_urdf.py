@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""从某台人形的左右臂标定 xlsx 生成整机 URDF。
+"""从某台人形的左右臂标定参数生成整机 URDF。
 
 输入是一台机器目录，或包含多台机器目录的上层目录。
-数字编号目录（例如 14）是带底盘人形，躯干加头共 6 轴；
+数字编号 14–33 是 2 米带底盘人形，躯干加头共 6 轴；
+数字编号 34 及以上是 1.8 米带底盘人形，躯干加头共 6 轴；
 名称含「半身」的目录是半身人形，没有底盘，躯干加头共 4 轴。
-每台目录下有两条臂的 xlsx。型号里的 0.8L / 0.8R 区分左右。
-只把「优化后的 DH 参数」7 行写成对应臂的转动关节，躯干、头、轮子、
+2 米机和半身目录下有两条臂的 xlsx。型号里的 0.8L / 0.8R 区分左右。
+1.8 米机优先读 iNex DH yaml。本机参数还没写进去时，也可以用旧的左右臂标定 xlsx，
+或 xCalib 标定 PDF。ISO 测试报告不参与生成。
+只把标定 DH 的 7 个臂关节写进 URDF，躯干、头、轮子、
 相机、肩部安装和法兰沿用对应机型的标参节点。
-带底盘机型的标参节点来自 Rokae_Robot_2.1_AR5_v1.1，写在脚本末尾。
+2 米带底盘机型的标参节点来自 Rokae_Robot_2.1_AR5_v1.1，写在脚本末尾。
+1.8 米带底盘机型按 CAD 规则写：保留关节轴和网格坐标系，只改臂关节 origin。
+1.8 米标参来自同目录 wheeled18_template.urdf。
 半身机型按现场 MeiKa 规则写：保留 CAD 关节轴和网格坐标系，只改臂关节 origin。
 半身标参来自同目录 half_body_template.urdf。
-带底盘网格在 meshes，半身网格在 half_meshes。
+2 米带底盘网格在 meshes，1.8 米网格在 wheeled18_meshes，半身网格在 half_meshes。
 输出是 Mech-Viz 能加载的包，写在所选机器目录下。
 
 双击上一层目录的「生成整机URDF.bat」会弹出窗口选择目录。
@@ -29,11 +34,13 @@ import subprocess
 import sys
 import traceback
 import zipfile
+import zlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import yaml
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 CELL_TAG = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -44,12 +51,30 @@ ARM_JOINTS = {
         "left": ["left_joint_%d" % i for i in range(1, 8)],
         "right": ["right_joint_%d" % i for i in range(1, 8)],
     },
+    "wheeled18": {
+        "left": ["left_joint_%d" % i for i in range(1, 8)],
+        "right": ["right_joint_%d" % i for i in range(1, 8)],
+    },
     "half": {
         "left": ["AR5-5_08L-W4C5C11_joint_%d" % i for i in range(1, 8)],
         "right": ["AR5-5_08R-W4C5C11_joint_%d" % i for i in range(1, 8)],
     },
 }
-KIND_LABEL = {"wheeled": "带底盘人形", "half": "半身人形"}
+FLANGE_JOINTS = {
+    "wheeled18": {"left": "left_flan_joint", "right": "right_flan_joint"},
+    "half": {
+        "left": "AR5-5_08L-W4C5C11_flan_joint",
+        "right": "AR5-5_08R-W4C5C11_flan_joint",
+    },
+}
+KIND_LABEL = {
+    "wheeled": "2米带底盘人形",
+    "wheeled18": "1.8米带底盘人形",
+    "half": "半身人形",
+}
+WHEELED18_MIN_ID = 34
+WHEELED18_URDF = Path(__file__).resolve().parent / "wheeled18_template.urdf"
+WHEELED18_MESHES = Path(__file__).resolve().parent / "wheeled18_meshes"
 HALF_NOMINAL_MDH = (
     {"a_im1": 0.0, "alpha_im1": 0.0, "d": 0.1745, "theta": 0.0},
     {"a_im1": 0.0, "alpha_im1": -math.pi / 2.0, "d": 0.0, "theta": 0.0},
@@ -301,6 +326,255 @@ def parse_arm_xlsx(path):
     }
 
 
+def _pdf_objects(data):
+    objects = {}
+    for match in re.finditer(rb"(\d+) 0 obj\s*(.*?)\s*endobj", data, re.S):
+        objects[int(match.group(1))] = match.group(2)
+    return objects
+
+
+def _pdf_length(header, objects):
+    match = re.search(rb"/Length\s+(\d+)\s+0\s+R", header)
+    if match:
+        if not objects:
+            return None
+        try:
+            return int(objects[int(match.group(1))].strip())
+        except (KeyError, ValueError):
+            return None
+    match = re.search(rb"/Length\s+(\d+)", header)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _pdf_stream(body, objects=None):
+    marker = re.search(rb"stream\r\n|stream\n|stream\r", body)
+    if marker is None:
+        return None
+    header = body[: marker.start()]
+    raw = body[marker.end() :]
+    length = _pdf_length(header, objects)
+    if length is not None:
+        raw = raw[:length]
+    else:
+        end = re.search(rb"\r\nendstream|\nendstream|\rendstream", raw)
+        if end is None:
+            return None
+        raw = raw[: end.start()]
+    if b"/FlateDecode" in header:
+        return zlib.decompress(raw)
+    return raw
+
+
+def _pdf_tounicode(cmap):
+    mapping = {}
+    text = cmap.decode("latin1")
+    for block in re.finditer(r"beginbfrange\s*(.*?)\s*endbfrange", text, re.S):
+        for item in re.finditer(
+            r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(\[[^\]]*\]|<[0-9A-Fa-f]+>)",
+            block.group(1),
+        ):
+            start = int(item.group(1), 16)
+            end = int(item.group(2), 16)
+            dest = item.group(3)
+            if dest.startswith("["):
+                values = re.findall(r"<([0-9A-Fa-f]+)>", dest)
+                for index, code in enumerate(range(start, end + 1)):
+                    mapping[code] = "".join(
+                        chr(int(values[index][offset : offset + 4], 16))
+                        for offset in range(0, len(values[index]), 4)
+                    )
+            else:
+                base = int(dest[1:-1], 16)
+                for index, code in enumerate(range(start, end + 1)):
+                    mapping[code] = chr(base + index)
+    for block in re.finditer(r"beginbfchar\s*(.*?)\s*endbfchar", text, re.S):
+        for src, dst in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block.group(1)):
+            mapping[int(src, 16)] = "".join(
+                chr(int(dst[offset : offset + 4], 16)) for offset in range(0, len(dst), 4)
+            )
+    return mapping
+
+
+def _pdf_unescape(raw):
+    out = bytearray()
+    index = 0
+    table = {110: 10, 114: 13, 116: 9, 98: 8, 102: 12, 40: 40, 41: 41, 92: 92}
+    while index < len(raw):
+        if raw[index] == 0x5C and index + 1 < len(raw):
+            nxt = raw[index + 1]
+            if nxt in table:
+                out.append(table[nxt])
+                index += 2
+                continue
+            if 48 <= nxt <= 55:
+                octs = bytes([nxt])
+                index += 2
+                while index < len(raw) and len(octs) < 3 and 48 <= raw[index] <= 55:
+                    octs += bytes([raw[index]])
+                    index += 1
+                out.append(int(octs, 8))
+                continue
+            out.append(nxt)
+            index += 2
+            continue
+        out.append(raw[index])
+        index += 1
+    return bytes(out)
+
+
+def _pdf_decode_string(raw, mapping):
+    data = _pdf_unescape(raw)
+    if len(data) % 2 == 0 and data and all(data[i] == 0 for i in range(0, len(data), 2)):
+        codes = [(data[i] << 8) | data[i + 1] for i in range(0, len(data), 2)]
+    else:
+        codes = list(data)
+    return "".join(mapping.get(code, "") for code in codes)
+
+
+def read_calib_pdf_text(path):
+    objects = _pdf_objects(path.read_bytes())
+    fonts = {}
+    for number, body in objects.items():
+        match = re.search(rb"/ToUnicode\s+(\d+)\s+0\s+R", body)
+        if match and b"/Type /Font" in body:
+            fonts[number] = _pdf_tounicode(_pdf_stream(objects[int(match.group(1))], objects))
+    pages = []
+    for number, body in objects.items():
+        if b"/Type /Page" in body and b"/Type /Pages" not in body:
+            pages.append((number, body))
+    pages.sort()
+    lines = []
+    token = re.compile(
+        r"/(F\d+)\s+[\d.]+\s+Tf|\[(.*?)\]\s*TJ|\((?:\\.|[^\\)])*\)\s*Tj",
+        re.S,
+    )
+    for _, body in pages:
+        resources = int(re.search(rb"/Resources\s+(\d+)\s+0\s+R", body).group(1))
+        contents = re.search(rb"/Contents\s+(\d+)\s+0\s+R", body)
+        if contents is None:
+            raise RobotDataError("%s 的页面内容读不出" % path.name)
+        resource_body = objects[resources]
+        font_ref = re.search(rb"/Font\s+(\d+)\s+0\s+R", resource_body)
+        font_body = objects[int(font_ref.group(1))] if font_ref else resource_body
+        font_map = {}
+        for name, ref in re.findall(rb"/(F\d+)\s+(\d+)\s+0\s+R", font_body):
+            font_map[name.decode("ascii")] = fonts.get(int(ref), {})
+        stream = _pdf_stream(objects[int(contents.group(1))], objects).decode("latin1")
+        current = {}
+        for match in token.finditer(stream):
+            if match.group(1):
+                current = font_map.get(match.group(1), {})
+            elif match.group(2) is not None:
+                parts = re.findall(r"\((?:\\.|[^\\)])*\)", match.group(2))
+                text = "".join(
+                    _pdf_decode_string(part[1:-1].encode("latin1"), current) for part in parts
+                )
+                if text:
+                    lines.append(text)
+            else:
+                literal = re.search(r"\((?:\\.|[^\\)])*\)", match.group(0)).group(0)
+                text = _pdf_decode_string(literal[1:-1].encode("latin1"), current)
+                if text:
+                    lines.append(text)
+    return lines
+
+
+def parse_arm_pdf(path):
+    try:
+        lines = read_calib_pdf_text(path)
+    except (OSError, zlib.error, ValueError, KeyError, AttributeError) as exc:
+        raise RobotDataError("%s 读不出标定 PDF：%s" % (path.name, exc))
+    text = "\n".join(lines)
+    if "ISO" in text and "测试报告" in text and "J1" not in lines:
+        raise RobotDataError("%s 是 ISO 测试报告，不是标定 DH" % path.name)
+    model = ""
+    serial = path.parent.name
+    for line in lines:
+        if "AR5" in line and ("0.8" in line or "08L" in line or "08R" in line):
+            model = line.strip()
+        if re.fullmatch(r"X[A-Z0-9]+", line.strip()):
+            serial = line.strip()
+    if not model:
+        raise RobotDataError("%s 没有机器人型号" % path.name)
+    found = {}
+    index = 0
+    while index < len(lines):
+        match = re.fullmatch(r"J([1-7])", lines[index].strip())
+        if match and index + 4 < len(lines):
+            try:
+                alpha = float(lines[index + 1])
+                a_mm = float(lines[index + 2])
+                d_mm = float(lines[index + 3])
+                theta = float(lines[index + 4])
+            except ValueError:
+                index += 1
+                continue
+            found[int(match.group(1))] = _mdh_row(alpha, a_mm, d_mm, theta)
+            index += 5
+            continue
+        index += 1
+    if sorted(found) != list(range(1, 8)):
+        raise RobotDataError("%s 的 DH 不是 J1 到 J7" % path.name)
+    side = _side_from_model(model, path)
+    return {
+        "path": path,
+        "model": model,
+        "side": side,
+        "serial": serial,
+        "rows": [found[i] for i in range(1, 8)],
+    }
+
+
+def _mdh_row(alpha_deg, a_mm, d_mm, theta_deg):
+    return {
+        "a_im1": float(a_mm) / 1000.0,
+        "alpha_im1": math.radians(float(alpha_deg)),
+        "d": float(d_mm) / 1000.0,
+        "theta": math.radians(float(theta_deg)),
+    }
+
+
+def _rows_from_mdh_list(values, path, side):
+    if not isinstance(values, (list, tuple)):
+        raise RobotDataError("%s 的 %s MDH 不是列表" % (path.name, SIDE_LABEL[side]))
+    if len(values) not in (28, 32):
+        raise RobotDataError(
+            "%s 的 %s MDH 长度是 %d，需要 28 或 32" % (path.name, SIDE_LABEL[side], len(values))
+        )
+    rows = []
+    for index in range(7):
+        chunk = values[index * 4 : index * 4 + 4]
+        rows.append(_mdh_row(chunk[0], chunk[1], chunk[2], chunk[3]))
+    return rows
+
+
+def parse_dh_yaml(path):
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise RobotDataError("%s 读不出 YAML：%s" % (path.name, exc))
+    if not isinstance(data, dict):
+        raise RobotDataError("%s 不是 DH YAML" % path.name)
+    kinematics = data.get("kinematics")
+    if not isinstance(kinematics, dict):
+        raise RobotDataError("%s 没有 kinematics" % path.name)
+    arms = {}
+    for side, key in (("left", "left_arm"), ("right", "right_arm")):
+        block = kinematics.get(key)
+        if not isinstance(block, dict) or "mdh" not in block:
+            raise RobotDataError("%s 没有 %s.mdh" % (path.name, key))
+        arms[side] = {
+            "path": path,
+            "model": key,
+            "side": side,
+            "serial": path.stem,
+            "rows": _rows_from_mdh_list(block["mdh"], path, side),
+        }
+    return arms
+
+
 def _side_from_model(model, path):
     left = re.search(r"(?:0\.8|08)L", model) is not None
     right = re.search(r"(?:0\.8|08)R", model) is not None
@@ -319,16 +593,49 @@ def list_arm_books(folder):
     return books
 
 
+def list_calib_pdfs(folder):
+    paths = list(folder.glob("*.pdf"))
+    for child in folder.iterdir():
+        if child.is_dir():
+            paths.extend(child.glob("*.pdf"))
+    found = []
+    for path in paths:
+        if path.name.lower().endswith("_iso.pdf"):
+            continue
+        try:
+            parse_arm_pdf(path)
+        except RobotDataError:
+            continue
+        found.append(path)
+    return found
+
+
+def list_dh_yamls(folder):
+    paths = list(folder.glob("*.yaml")) + list(folder.glob("*.yml"))
+    for child in folder.iterdir():
+        if child.is_dir():
+            paths.extend(child.glob("*.yaml"))
+            paths.extend(child.glob("*.yml"))
+    found = []
+    for path in paths:
+        try:
+            parse_dh_yaml(path)
+        except RobotDataError:
+            continue
+        found.append(path)
+    return found
+
+
 def collect_robot_dirs(folder):
-    if _contains_arm_xlsx(folder):
+    if _contains_arm_input(folder):
         return [folder]
     children = []
     for child in sorted(folder.iterdir(), key=lambda item: item.name):
-        if child.is_dir() and _contains_arm_xlsx(child):
+        if child.is_dir() and _contains_arm_input(child):
             children.append(child)
     if children:
         return children
-    raise RobotDataError("%s 下没有带标定 xlsx 的机器目录" % folder)
+    raise RobotDataError("%s 下没有带标定 xlsx、DH yaml 或标定 PDF 的机器目录" % folder)
 
 
 def _contains_arm_xlsx(folder):
@@ -344,11 +651,11 @@ def _contains_arm_xlsx(folder):
     return False
 
 
-def load_arms(folder):
-    books = list_arm_books(folder)
-    if not books:
-        raise RobotDataError("%s 下没有 xlsx" % folder.name)
-    arms = [parse_arm_xlsx(path) for path in books]
+def _contains_arm_input(folder):
+    return _contains_arm_xlsx(folder) or bool(list_dh_yamls(folder)) or bool(list_calib_pdfs(folder))
+
+
+def _group_arms(arms):
     grouped = {"left": [], "right": []}
     for arm in arms:
         grouped[arm["side"]].append(arm)
@@ -364,6 +671,22 @@ def load_arms(folder):
     if problems:
         raise RobotDataError("需要一条左臂和一条右臂，实际是 %s" % problems[0])
     return {"left": grouped["left"][0], "right": grouped["right"][0]}
+
+
+def load_arms(folder):
+    yamls = list_dh_yamls(folder)
+    if yamls:
+        if len(yamls) != 1:
+            names = ", ".join(path.name for path in yamls)
+            raise RobotDataError("%s 下有多份 DH yaml：%s" % (folder.name, names))
+        return parse_dh_yaml(yamls[0])
+    books = list_arm_books(folder)
+    if books:
+        return _group_arms([parse_arm_xlsx(path) for path in books])
+    pdfs = list_calib_pdfs(folder)
+    if not pdfs:
+        raise RobotDataError("%s 下没有 xlsx、DH yaml 或标定 PDF" % folder.name)
+    return _group_arms([parse_arm_pdf(path) for path in pdfs])
 
 
 def _set_attrib_order(element, keys):
@@ -588,20 +911,19 @@ def _mdh_frames(rows, angles):
     return frames
 
 
-def _half_flange_transform(root, side):
-    prefix = "AR5-5_08L-W4C5C11" if side == "left" else "AR5-5_08R-W4C5C11"
+def _flange_transform(root, flange_name):
     joint = None
     for item in root.findall("joint"):
-        if item.get("name") == "%s_flan_joint" % prefix:
+        if item.get("name") == flange_name:
             joint = item
             break
     if joint is None:
-        raise RobotDataError("模板缺少 %s_flan_joint" % prefix)
+        raise RobotDataError("模板缺少 %s" % flange_name)
     xyz, rpy = parse_origin(joint.find("origin"))
     return T_from_xyz_rpy(xyz, rpy)
 
 
-def _half_frame_maps(template_root, joint_names):
+def _cad_frame_maps(template_root, joint_names):
     maps = {}
     zeros = [0.0] * 7
     nominal = _mdh_frames(HALF_NOMINAL_MDH, zeros)
@@ -612,8 +934,8 @@ def _half_frame_maps(template_root, joint_names):
     return maps
 
 
-def apply_half_arm_dh(root, template_root, arms, joint_names):
-    maps = _half_frame_maps(template_root, joint_names)
+def apply_cad_arm_dh(root, template_root, arms, joint_names):
+    maps = _cad_frame_maps(template_root, joint_names)
     zeros = [0.0] * 7
     joints = {joint.get("name"): joint for joint in root.findall("joint")}
     for side in ("left", "right"):
@@ -724,7 +1046,7 @@ def _flange_pose_error(left, right):
     return translation, math.atan2(sine, cosine)
 
 
-def verify_half_output(template_root, output_root, arms, robot_name, joint_names):
+def verify_cad_output(template_root, output_root, arms, robot_name, joint_names, flange_names):
     if output_root.get("name") != robot_name:
         raise RobotDataError("robot name 写成了 %s" % output_root.get("name"))
     before = _snapshot(template_root)
@@ -760,7 +1082,7 @@ def verify_half_output(template_root, output_root, arms, robot_name, joint_names
     )
     for side in ("left", "right"):
         records = _arm_joint_records(output_root, joint_names[side])
-        flange = _half_flange_transform(output_root, side)
+        flange = _flange_transform(output_root, flange_names[side])
         for angles in samples:
             cad = _cad_frames(records, angles)[-1] @ flange
             mdh = _mdh_frames(arms[side]["rows"], angles)[-1] @ flange_mdh
@@ -829,6 +1151,8 @@ def verify_output(template_root, output_root, arms, robot_name, joint_names):
 def robot_kind(folder):
     name = folder.name.strip()
     if re.fullmatch(r"\d+", name):
+        if int(name) >= WHEELED18_MIN_ID:
+            return "wheeled18"
         return "wheeled"
     if "半身" in name:
         return "half"
@@ -840,6 +1164,8 @@ def robot_kind(folder):
 def robot_package_name(folder, kind):
     if kind == "half":
         return "MeiKa1.1.2_%s" % folder.name
+    if kind == "wheeled18":
+        return "Rokae_Robot_2.1.1_AR5_%s" % folder.name
     return "Rokae_Robot_2.1_AR5_%s" % folder.name
 
 
@@ -851,6 +1177,10 @@ def parse_template(template_path, kind):
         if not path.is_file():
             raise RobotDataError("找不到半身标参模板 %s" % path)
         return ET.parse(str(path))
+    if kind == "wheeled18":
+        if not WHEELED18_URDF.is_file():
+            raise RobotDataError("找不到 1.8 米标参模板 %s" % WHEELED18_URDF)
+        return ET.parse(str(WHEELED18_URDF))
     return ET.parse(io.BytesIO(TEMPLATE_URDF.strip().encode("utf-8")))
 
 
@@ -872,7 +1202,7 @@ $owner.Location = New-Object System.Drawing.Point(-32000, -32000)
 $owner.Size = New-Object System.Drawing.Size(1, 1)
 $null = $owner.Show()
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = "选择一台机器的目录，或包含多台机器的上层目录。数字编号是带底盘人形，名称含半身的是半身人形"
+$dialog.Description = "选择一台机器的目录，或包含多台机器的上层目录。14-33 是 2 米带底盘人形，34 及以上是 1.8 米带底盘人形，名称含半身的是半身人形"
 $dialog.ShowNewFolderButton = $false
 if ($env:URDF_PICK_INITIAL -and (Test-Path -LiteralPath $env:URDF_PICK_INITIAL)) {
   $dialog.SelectedPath = $env:URDF_PICK_INITIAL
@@ -913,6 +1243,8 @@ def mesh_source_dir(kind):
     script_dir = Path(__file__).resolve().parent
     if kind == "half":
         library = script_dir / "half_meshes"
+    elif kind == "wheeled18":
+        library = WHEELED18_MESHES
     else:
         library = script_dir / "meshes"
     if (library / "base_link.STL").is_file():
@@ -950,9 +1282,16 @@ def generate_robot(folder, template_path):
     root = output_tree.getroot()
     robot_name = robot_package_name(folder, kind)
     root.set("name", robot_name)
-    if kind == "half":
-        apply_half_arm_dh(root, template_tree.getroot(), arms, joint_names)
-        verify_half_output(template_tree.getroot(), root, arms, robot_name, joint_names)
+    if kind in ("half", "wheeled18"):
+        apply_cad_arm_dh(root, template_tree.getroot(), arms, joint_names)
+        verify_cad_output(
+            template_tree.getroot(),
+            root,
+            arms,
+            robot_name,
+            joint_names,
+            FLANGE_JOINTS[kind],
+        )
     else:
         apply_arm_dh(root, arms, joint_names)
         unify_node_format(root)
@@ -996,12 +1335,12 @@ def generate_all(folder, template):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="用左右臂标定 xlsx 生成整机 URDF")
+    parser = argparse.ArgumentParser(description="用左右臂标定参数生成整机 URDF")
     parser.add_argument(
         "folder",
         nargs="?",
         type=Path,
-        help="一台机器的目录，或包含 14、半身2号 这类目录的上层目录",
+        help="一台机器的目录，或包含 14、38、半身2号 这类目录的上层目录",
     )
     parser.add_argument(
         "--pick-folder",
